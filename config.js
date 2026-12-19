@@ -1,28 +1,40 @@
-/* Shop settings. Edit this file for your own shop; the rest of the app stays the same.
-   ตั้งค่าของร้าน แก้ไฟล์นี้ไฟล์เดียวเมื่อนำไปใช้กับร้านอื่น */
+/* Shop settings. Change this file for your own shop; the rest of the app stays the same.
+   Everything here can also be changed later inside the app (Owner page), except currency and notes. */
 var POS_CONFIG = {
-  // ชื่อที่แสดงบนหัวแอป
-  title: 'ขายหน้าร้าน',
+  // Interface language: a key from i18n.js ('en', 'th', …). Empty = follow the device language, English if not available.
+  // Staff can switch it anytime on Owner › Settings.
+  language: '',
 
-  // ข้อมูลในเครื่องเก็บใต้ชื่อนี้ ถ้าใช้หลายร้านบนเครื่องเดียวกันให้ตั้งให้ต่างกัน
+  // Optional title shown in the header; leave empty to use the language's default ("Point of sale").
+  title: '',
+
+  // Data on the device is stored under this name. Give each shop its own if several share one device.
   storageKey: 'pos-pwa-sheets-v1',
 
-  // สินค้าเริ่มต้น ใช้ตอนเปิดแอปครั้งแรกเท่านั้น หลังจากนั้นแก้ในแอปที่หน้า เจ้าของร้าน
-  // [ชื่อ, ราคา, จำนวนชิ้นของราคาแพ็ก, ราคาแพ็ก, สี 0-3, นับสต๊อก 0/1]
-  // ตัวอย่างนี้เป็นร้านดอกไม้และของไหว้พระในตลาด ราคา 0 = ยังไม่ตั้งราคา
+  // Money display.
+  currency: { symbol: '฿', before: true },
+
+  // Notes and coins shown on the Close day screen, largest first. Values below `coinBelow` are labelled as coins.
+  denominations: [1000, 500, 100, 50, 20, 10, 5, 2, 1],
+  coinBelow: 20,
+
+  // Quick "customer gave" buttons on the payment screen.
+  quickCash: [20, 50, 100, 500, 1000],
+
+  // Starting product list, used only the first time the app opens. After that, edit products in the app.
+  // [name, unit price, pack quantity, pack price, colour 0-3, count stock 0/1]
+  // Example: a small drinks and snacks stall. "Bread roll" shows a pack price (1 for 7, 3 for 20).
   items: [
-    ['พวงมาลัยแขวนเล็ก', 10, 0, 0, 0, 0],
-    ['พวงมาลัยแขวนใหญ่', 15, 0, 0, 0, 0],
-    ['พวงมาลัยเกี้ยวเล็ก', 7, 3, 20, 0, 0],
-    ['พวงมาลัยเกี้ยวใหญ่', 0, 0, 0, 0, 0],
-    ['ดาวเรืองกำ', 0, 0, 0, 1, 0],
-    ['กล้วยไม้กำ', 20, 0, 0, 1, 0],
-    ['ไม้กระถาง', 35, 0, 0, 3, 1],
-    ['หมาก', 0, 0, 0, 3, 1],
-    ['น้ำแดง', 12, 0, 0, 2, 1],
-    ['น้ำเปล่า', 5, 0, 0, 2, 1],
-    ['ขนมเปี๊ยะ', 0, 0, 0, 3, 1],
-    ['บุหรี่', 0, 0, 0, 3, 1]
+    ['Iced coffee', 45, 0, 0, 0, 0],
+    ['Hot coffee', 40, 0, 0, 0, 0],
+    ['Iced tea', 35, 0, 0, 0, 0],
+    ['Bottled water', 10, 0, 0, 2, 1],
+    ['Soft drink', 20, 0, 0, 2, 1],
+    ['Bread roll', 7, 3, 20, 1, 0],
+    ['Sandwich', 35, 0, 0, 1, 0],
+    ['Fruit cup', 25, 0, 0, 3, 0],
+    ['Snack bag', 15, 0, 0, 3, 1],
+    ['Shopping bag', 2, 0, 0, 3, 1]
   ]
 };
 if (typeof module !== 'undefined') module.exports = POS_CONFIG;

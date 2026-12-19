@@ -8,7 +8,8 @@ const CFG = (typeof window !== 'undefined' && window.POS_CONFIG) || {};
 const KEY = CFG.storageKey || 'pos-pwa-sheets-v1';
 const COLORS = ['#f29a1f', '#e2558c', '#2f8fd8', '#1f7a45'];
 const KEEP_DAYS = 21; // synced bills older than this are dropped from the iPad
-const DENOMS = [1000, 500, 100, 50, 20, 10, 5, 2, 1];
+const DENOMS = CFG.denominations || [1000, 500, 100, 50, 20, 10, 5, 2, 1];
+const COIN_BELOW = CFG.coinBelow || 20;
 
 // items: [name, price, packQty, packPrice, colorIndex, trackStock]
 const DEFAULT_ITEMS = (CFG.items || []).map((r, i) => ({ id: 'i' + i, name: r[0], price: r[1] || 0, packQty: r[2] || 0, packPrice: r[3] || 0, color: r[4] || 0, stock: !!r[5], hidden: false }));
@@ -58,34 +59,60 @@ if (typeof module !== 'undefined') module.exports = { priceOf, localDate, daysAg
 
 /* ---------- app ---------- */
 if (typeof document !== 'undefined') {
-  if (CFG.title) { document.title = CFG.title; const h = document.querySelector('header h1'); if (h) h.textContent = CFG.title; }
-  let S = { items: DEFAULT_ITEMS, sales: [], deleted: [], closes: {}, counts: [], basket: {}, editing: null, conn: { url: '', token: '' }, lastSync: 0 };
+  let S = { items: DEFAULT_ITEMS, sales: [], deleted: [], closes: {}, counts: [], basket: {}, editing: null, conn: { url: '', token: '' }, lastSync: 0, lang: '' };
   try { const raw = localStorage.getItem(KEY); if (raw) { const o = JSON.parse(raw); if (o && Array.isArray(o.items)) S = Object.assign(S, o); } } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('บันทึกในเครื่องไม่ได้'); } };
   let lastBillId = null, doneTimer = null, ownerSub = 'items', draft = {}, syncing = false, syncErr = '';
   let cdraft = null; // day-close draft
 
+  /* ----- language ----- */
+  const I18N = window.POS_I18N || { en: {} };
+  const pickLang = () => {
+    if (S.lang && I18N[S.lang]) return S.lang;
+    if (CFG.language && I18N[CFG.language]) return CFG.language;
+    const nav = (navigator.languages || [navigator.language || 'en']).map(x => String(x).slice(0, 2).toLowerCase());
+    return nav.find(x => I18N[x]) || 'en';
+  };
+  let LANG = pickLang();
+  // t(key, {name: value}) → text in the current language, English if missing
+  const t = (k, v) => {
+    let s = (I18N[LANG] && I18N[LANG][k]) || (I18N.en && I18N.en[k]) || k;
+    if (v) Object.keys(v).forEach(x => { s = s.split('{' + x + '}').join(v[x]); });
+    return s;
+  };
+  const locale = () => t('_locale');
+
   const $ = id => document.getElementById(id);
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast(t('localSaveFail')); } };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const baht = n => Number(n || 0).toLocaleString('th-TH');
+  const num = n => Number(n || 0).toLocaleString(locale());
+  const CUR = CFG.currency || { symbol: '', before: true };
+  const money = n => CUR.symbol ? (CUR.before ? CUR.symbol + num(n) : num(n) + ' ' + CUR.symbol) : num(n);
   const today = () => localDate();
-  const dmy = s => { const p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
-  const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const dmy = s => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }); };
+  const hm = ts => new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const item = id => S.items.find(x => x.id === id);
   const basketLines = () => Object.entries(S.basket).filter(([, q]) => q > 0).map(([id, q]) => { const it = item(id); return it ? { itemId: id, name: it.name, qty: q, amount: priceOf(it, q) } : null; }).filter(Boolean);
-  const sum = a => a.reduce((t, l) => t + l.amount, 0);
+  const sum = a => a.reduce((s, l) => s + l.amount, 0);
   let toastT = null;
-  const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1000); };
+  const toast = msg => { const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1000); };
   const markBill = b => { b.dirty = true; if (syncing) b.changedAfterSend = true; };
+
+  /* static text in index.html: elements with data-i18n="key" */
+  function applyStatic() {
+    document.documentElement.lang = LANG;
+    const title = CFG.title || t('appTitle');
+    document.title = title; $('appTitle').textContent = title;
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  }
 
   /* ----- render: sync badge ----- */
   function renderSync() {
     const n = unsentCount(S), el = $('sync');
-    if (!S.conn.url) { el.textContent = 'ยังไม่ได้ตั้งการเชื่อมต่อ'; el.className = 'warn'; return; }
-    if (syncing) { el.textContent = 'กำลังส่ง…'; el.className = ''; return; }
-    if (syncErr && n) { el.textContent = 'ยังไม่ได้ส่ง ' + n + ' รายการ'; el.className = 'warn'; return; }
-    el.textContent = n ? 'รอส่ง ' + n + ' รายการ' : (S.lastSync ? 'ส่งแล้ว ' + hm(S.lastSync) : 'พร้อมส่ง');
+    if (!S.conn.url) { el.textContent = t('notConnected'); el.className = 'warn'; return; }
+    if (syncing) { el.textContent = t('sending'); el.className = ''; return; }
+    if (syncErr && n) { el.textContent = t('notSent', { n }); el.className = 'warn'; return; }
+    el.textContent = n ? t('waiting', { n }) : (S.lastSync ? t('sentAt', { t: hm(S.lastSync) }) : t('ready'));
     el.className = '';
   }
 
@@ -93,21 +120,27 @@ if (typeof document !== 'undefined') {
   function renderGrid() {
     $('grid').innerHTML = S.items.filter(x => !x.hidden).map(it => {
       const q = S.basket[it.id] || 0;
-      const pack = it.packQty > 1 && it.packPrice > 0 ? `<small>${it.packQty} ชิ้น ${baht(it.packPrice)} บาท</small>` : '';
-      const p = it.price > 0 ? `${baht(it.price)} บาท${pack}` : '<span class="warn">ยังไม่ตั้งราคา</span>';
+      const pack = it.packQty > 1 && it.packPrice > 0 ? `<small>${esc(t('pack', { q: it.packQty, p: money(it.packPrice) }))}</small>` : '';
+      const p = it.price > 0 ? `${money(it.price)}${pack}` : `<span class="warn">${t('noPrice')}</span>`;
       return `<button class="tile c${it.color}" data-add="${it.id}"><span class="nm">${esc(it.name)}</span><span class="p">${p}</span>${q ? `<span class="q">${q}</span>` : ''}</button>`;
-    }).join('') || '<p class="empty">ยังไม่มีสินค้า เพิ่มได้ที่หน้า เจ้าของร้าน</p>';
+    }).join('') || `<p class="empty">${t('noItems')}</p>`;
   }
   function renderBill() {
-    const ls = basketLines();
+    const ls = basketLines(), tot = sum(ls);
     $('bill').classList.toggle('editing', !!S.editing);
-    $('billTitle').textContent = S.editing ? 'กำลังแก้บิล ' + hm(S.editing.ts) : 'ลูกค้าคนนี้';
-    $('lines').innerHTML = ls.length ? ls.map(l => `<div class="line"><span class="nm">${esc(l.name)}</span><span class="amt n">${baht(l.amount)}</span><div class="step"><button data-dec="${l.itemId}" aria-label="ลด">−</button><span>${l.qty}</span><button data-inc="${l.itemId}" aria-label="เพิ่ม">+</button></div></div>`).join('') : '<p class="empty">แตะสินค้าทางซ้ายเพื่อเพิ่ม</p>';
-    $('total').textContent = baht(sum(ls));
-    $('pay').textContent = S.editing ? 'บันทึกการแก้ไข' : 'รับเงิน';
+    $('billTitle').textContent = S.editing ? t('billEditing', { t: hm(S.editing.ts) }) : t('billTitle');
+    $('lines').innerHTML = ls.length ? ls.map(l => `<div class="line"><span class="nm">${esc(l.name)}</span><span class="amt n">${money(l.amount)}</span><div class="step"><button data-dec="${l.itemId}" aria-label="${t('less')}">−</button><span>${l.qty}</span><button data-inc="${l.itemId}" aria-label="${t('more')}">+</button></div></div>`).join('') : `<p class="empty">${t('tapToAdd')}</p>`;
+    $('total').textContent = money(tot);
+    $('pay').textContent = S.editing ? t('saveEdit') : t('pay');
     $('pay').disabled = !ls.length;
-    $('clear').textContent = S.editing ? 'ยกเลิกการแก้ไข' : 'ล้างรายการ';
+    $('clear').textContent = S.editing ? t('cancelEdit') : t('clear');
     $('clear').disabled = !ls.length && !S.editing;
+    // bottom bar on narrow screens
+    $('mcount').textContent = ls.reduce((s, l) => s + l.qty, 0);
+    $('mtotal').textContent = money(tot);
+    $('mpay').textContent = $('pay').textContent;
+    $('mpay').disabled = !ls.length;
+    document.body.classList.toggle('hasbill', ls.length > 0 || !!S.editing);
   }
 
   /* ----- render: today ----- */
@@ -115,13 +148,13 @@ if (typeof document !== 'undefined') {
     const d = today(), bills = S.sales.filter(s => s.date === d);
     const agg = {}; bills.forEach(b => b.lines.forEach(l => { agg[l.name] = agg[l.name] || { q: 0, a: 0 }; agg[l.name].q += l.qty; agg[l.name].a += l.amount; }));
     const rows = Object.entries(agg).sort((a, b) => b[1].a - a[1].a);
-    const tot = bills.reduce((t, b) => t + b.total, 0);
-    $('todayBox').innerHTML = `<h2>ยอดวันนี้ ${dmy(d)}</h2>
-     <div class="kpis"><div>ยอดขายรวม<b class="n">${baht(tot)}</b></div><div>จำนวนบิล<b class="n">${bills.length}</b></div></div>
-     ${rows.length ? `<table><thead><tr><th>สินค้า</th><th class="r">จำนวน</th><th class="r">ยอดเงิน</th></tr></thead><tbody>${rows.map(([n, v]) => `<tr><td>${esc(n)}</td><td class="r n">${v.q}</td><td class="r n">${baht(v.a)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">วันนี้ยังไม่มีการขาย</p>'}
-     <h2 style="margin-top:20px">บิลของวันนี้</h2>
-     <p class="s">แก้หรือลบได้เฉพาะบิลของวันนี้ วันก่อนหน้าให้เจ้าของแก้ใน Google Sheet</p>
-     ${bills.slice().reverse().map(b => `<div class="billrow"><span class="t">${hm(b.ts)}</span><span>${b.lines.map(l => esc(l.name) + ' ×' + l.qty).join(', ')}${b.dirty ? ' <span class="s">· รอส่ง</span>' : ''}</span><b class="n">${baht(b.total)}</b><button class="btn" data-editbill="${b.id}">แก้ไข</button><button class="btn danger" data-delbill="${b.id}">ลบ</button></div>`).join('') || '<p class="empty">-</p>'}`;
+    const tot = bills.reduce((s, b) => s + b.total, 0);
+    $('todayBox').innerHTML = `<h2>${t('todayTitle', { d: dmy(d) })}</h2>
+     <div class="kpis"><div>${t('salesTotal')}<b class="n">${money(tot)}</b></div><div>${t('billCount')}<b class="n">${bills.length}</b></div></div>
+     ${rows.length ? `<div class="tw"><table><thead><tr><th>${t('product')}</th><th class="r">${t('qty')}</th><th class="r">${t('amount')}</th></tr></thead><tbody>${rows.map(([n, v]) => `<tr><td>${esc(n)}</td><td class="r n">${v.q}</td><td class="r n">${money(v.a)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${t('noSales')}</p>`}
+     <h2 style="margin-top:20px">${t('billsToday')}</h2>
+     <p class="s">${t('editNote')}</p>
+     ${bills.slice().reverse().map(b => `<div class="billrow"><span class="t">${hm(b.ts)}</span><span class="what">${b.lines.map(l => esc(l.name) + ' ×' + l.qty).join(', ')}${b.dirty ? ` <span class="s">· ${t('notSentTag')}</span>` : ''}</span><b class="n">${money(b.total)}</b><span class="ba"><button class="btn" data-editbill="${b.id}">${t('edit')}</button><button class="btn danger" data-delbill="${b.id}">${t('del')}</button></span></div>`).join('') || '<p class="empty">-</p>'}`;
   }
 
   /* ----- render: close ----- */
@@ -130,58 +163,61 @@ if (typeof document !== 'undefined') {
     if (!cdraft || cdraft.date !== d) cdraft = c ? { date: d, float: c.float, ice: c.ice, counts: Object.assign({}, c.counts) } : { date: d, float: '', ice: '', counts: {} };
     return cdraft;
   }
+  const closeNumbers = cd => {
+    const sales = S.sales.filter(s => s.date === cd.date).reduce((s, b) => s + b.total, 0);
+    const cash = DENOMS.reduce((s, v) => s + v * (Number(cd.counts[v]) || 0), 0);
+    return { sales, cash, transfer: sales - (cash - (Number(cd.float) || 0) + (Number(cd.ice) || 0)) };
+  };
   function renderClose() {
-    const d = today(), cd = closeDraft(), saved = S.closes[d];
-    const sales = S.sales.filter(s => s.date === d).reduce((t, b) => t + b.total, 0);
-    const cash = DENOMS.reduce((t, v) => t + v * (Number(cd.counts[v]) || 0), 0);
-    const cashSales = cash - (Number(cd.float) || 0) + (Number(cd.ice) || 0);
-    const transfer = sales - cashSales;
-    $('closeBox').innerHTML = `<h2>ปิดร้าน ${dmy(d)}</h2>
-     ${saved ? `<p class="s">บันทึกล่าสุด ${hm(saved.ts)}${saved.closed ? ' · วันหยุด' : ''}${saved.dirty ? ' · รอส่ง' : ' · ส่งแล้ว'}</p>` : '<p class="s">ใส่เงินทอนตอนเปิดร้าน แล้วตอนปิดร้านนับเงินตามแบงก์</p>'}
+    const d = today(), cd = closeDraft(), saved = S.closes[d], x = closeNumbers(cd);
+    $('closeBox').innerHTML = `<h2>${t('closeTitle', { d: dmy(d) })}</h2>
+     ${saved ? `<p class="s">${t('lastSaved', { t: hm(saved.ts) })}${saved.closed ? ' · ' + t('closedTag') : ''} · ${saved.dirty ? t('notSentTag') : t('sentTag')}</p>` : `<p class="s">${t('closeHint')}</p>`}
      <div class="form" style="margin:12px 0">
-       <label>เงินทอนตั้งต้น (บาท)<input data-cf="float" inputmode="numeric" value="${cd.float}" placeholder="เช่น 400"></label>
-       <label>ค่าน้ำแข็ง (บาท)<input data-cf="ice" inputmode="numeric" value="${cd.ice}" placeholder="0"></label>
+       <label>${t('float')}<input data-cf="float" inputmode="numeric" value="${cd.float}" placeholder="0"></label>
+       <label>${t('paidOut')}<input data-cf="ice" inputmode="numeric" value="${cd.ice}" placeholder="0"></label>
      </div>
-     <h3>นับเงินในกล่อง</h3>
-     ${DENOMS.map(v => `<div class="cnt"><b>${v >= 20 ? 'แบงก์' : 'เหรียญ'} ${v}</b><div class="step"><button data-dd="${v}" aria-label="ลด">−</button><input inputmode="numeric" data-den="${v}" value="${cd.counts[v] || ''}" placeholder="0" aria-label="จำนวน ${v}"><button data-di="${v}" aria-label="เพิ่ม">+</button></div></div>`).join('')}
+     <h3>${t('countDrawer')}</h3>
+     <div class="cnts">${DENOMS.map(v => `<div class="cnt"><b>${v >= COIN_BELOW ? t('note') : t('coin')} ${num(v)}</b><div class="step"><button data-dd="${v}" aria-label="${t('less')}">−</button><input inputmode="numeric" data-den="${v}" value="${cd.counts[v] || ''}" placeholder="0" aria-label="${num(v)}"><button data-di="${v}" aria-label="${t('more')}">+</button></div></div>`).join('')}</div>
      <div class="sum3">
-       <div>เงินที่นับได้<b class="n" id="cCash">${baht(cash)}</b></div>
-       <div>ยอดขายในแอป<b class="n">${baht(sales)}</b></div>
-       <div class="hl">ควรเป็นยอดโอน K SHOP<b class="n" id="cTr">${baht(transfer)}</b><span class="s">ยอดขาย − (เงินนับได้ − เงินทอน + ค่าน้ำแข็ง)</span></div>
+       <div>${t('counted')}<b class="n" id="cCash">${money(x.cash)}</b></div>
+       <div>${t('appSales')}<b class="n">${money(x.sales)}</b></div>
+       <div class="hl">${t('expectedTransfer')}<b class="n" id="cTr">${money(x.transfer)}</b><span class="s">${t('transferFormula')}</span></div>
      </div>
-     <p class="s">เทียบตัวเลขช่องเขียวกับยอดใน K SHOP ถ้าใกล้กันแปลว่ายอดตรง เจ้าของร้านตรวจซ้ำได้ใน Google Sheet</p>
-     <div class="row"><button class="btn go" id="saveClose">บันทึกปิดร้าน</button><button class="btn" id="holiday">วันนี้ร้านหยุด</button></div>`;
+     <p class="s">${t('compareHint')}</p>
+     <div class="row"><button class="btn go" id="saveClose">${t('saveClose')}</button><button class="btn" id="holiday">${t('shopClosed')}</button></div>`;
   }
 
   /* ----- render: owner ----- */
   function renderOwner() {
     document.querySelectorAll('.sub button').forEach(b => b.setAttribute('aria-pressed', b.dataset.sub === ownerSub));
     if (ownerSub === 'items') {
-      $('ownerBox').innerHTML = `<div class="row" style="justify-content:space-between"><h2>สินค้าและราคา</h2><button class="btn" id="addItem">+ เพิ่มสินค้า</button></div>
-       <p class="s">ลำดับในรายการนี้คือลำดับปุ่มในหน้าขาย ใช้ ▲▼ เลื่อน · ของตามเทศกาลที่ยังไม่ขายให้กด ซ่อน</p>
-       ${S.items.map((it, i) => `<div class="itemrow ${it.hidden ? 'off' : ''}"><div class="mv"><button data-up="${i}" aria-label="เลื่อนขึ้น" ${i ? '' : 'disabled'}>▲</button><button data-down="${i}" aria-label="เลื่อนลง" ${i < S.items.length - 1 ? '' : 'disabled'}>▼</button></div>
-       <div><b style="border-left:8px solid ${COLORS[it.color]};padding-left:8px">${esc(it.name)}</b><br><span class="s">${it.price > 0 ? baht(it.price) + ' บาท' : 'ยังไม่ตั้งราคา'}${it.packQty > 1 && it.packPrice > 0 ? ` · ${it.packQty} ชิ้น ${baht(it.packPrice)} บาท` : ''}${it.stock ? ' · นับสต๊อก' : ''}${it.hidden ? ' · ซ่อนอยู่' : ''}</span></div>
-       <div class="acts"><button data-edit="${it.id}">แก้ไข</button><button data-hide="${it.id}">${it.hidden ? 'แสดง' : 'ซ่อน'}</button></div></div>`).join('')}`;
+      $('ownerBox').innerHTML = `<div class="row" style="justify-content:space-between"><h2>${t('subItems')}</h2><button class="btn" id="addItem">${t('addItem')}</button></div>
+       <p class="s">${t('orderHint')}</p>
+       ${S.items.map((it, i) => `<div class="itemrow ${it.hidden ? 'off' : ''}"><div class="mv"><button data-up="${i}" aria-label="${t('moveUp')}" ${i ? '' : 'disabled'}>▲</button><button data-down="${i}" aria-label="${t('moveDown')}" ${i < S.items.length - 1 ? '' : 'disabled'}>▼</button></div>
+       <div><b style="border-left:8px solid ${COLORS[it.color]};padding-left:8px">${esc(it.name)}</b><br><span class="s">${it.price > 0 ? money(it.price) : t('noPrice')}${it.packQty > 1 && it.packPrice > 0 ? ' · ' + esc(t('pack', { q: it.packQty, p: money(it.packPrice) })) : ''}${it.stock ? ' · ' + t('stockTag') : ''}${it.hidden ? ' · ' + t('hiddenTag') : ''}</span></div>
+       <div class="acts"><button data-edit="${it.id}">${t('edit')}</button><button data-hide="${it.id}">${it.hidden ? t('show') : t('hide')}</button></div></div>`).join('')}`;
     } else if (ownerSub === 'stock') {
       const st = S.items.filter(x => x.stock), last = S.counts[S.counts.length - 1];
-      const soldSince = id => last ? S.sales.filter(s => s.ts > last.ts).reduce((t, b) => t + b.lines.filter(l => l.itemId === id).reduce((a, l) => a + l.qty, 0), 0) : null;
-      $('ownerBox').innerHTML = `<h2>นับสต๊อก</h2>
-       <p class="s">นับเฉพาะของที่ซื้อมาขายและเก็บได้นาน สัปดาห์ละครั้ง ${last ? '· นับล่าสุด ' + dmy(last.date) + ' ' + hm(last.ts) : '· ยังไม่เคยนับ'}</p>
+      const soldSince = id => last ? S.sales.filter(s => s.ts > last.ts).reduce((a, b) => a + b.lines.filter(l => l.itemId === id).reduce((c, l) => c + l.qty, 0), 0) : null;
+      $('ownerBox').innerHTML = `<h2>${t('stockTitle')}</h2>
+       <p class="s">${t('stockHint')} · ${last ? t('lastCount', { d: dmy(last.date) + ' ' + hm(last.ts) }) : t('neverCounted')}</p>
        ${st.map(it => { const prev = last && last.counts[it.id] !== undefined ? last.counts[it.id] : null, ss = soldSince(it.id), v = draft[it.id] !== undefined ? draft[it.id] : '';
-         return `<div class="cnt"><div><b>${esc(it.name)}</b><br><span class="s">${prev !== null ? `นับครั้งก่อน ${prev} · ขายไปตั้งแต่นั้น ${ss} · ควรเหลือประมาณ ${prev - ss}` : 'ยังไม่มียอดนับครั้งก่อน'}</span></div>
-         <div class="step"><button data-cdec="${it.id}" aria-label="ลด">−</button><input inputmode="numeric" data-cin="${it.id}" value="${v}" placeholder="0" aria-label="จำนวนที่นับได้ ${esc(it.name)}"><button data-cinc="${it.id}" aria-label="เพิ่ม">+</button></div></div>`; }).join('') || '<p class="empty">ยังไม่มีสินค้าที่ตั้งให้นับสต๊อก เปิดได้ในหน้า สินค้าและราคา</p>'}
-       <div class="row" style="margin-top:12px"><button class="btn" id="saveCount" ${st.length ? '' : 'disabled'}>บันทึกการนับ</button><button class="btn" id="copyCount" ${last ? '' : 'disabled'}>คัดลอกยอดนับล่าสุด</button><span id="cntMsg" class="s"></span></div>`;
+         return `<div class="cnt"><div><b>${esc(it.name)}</b><br><span class="s">${prev !== null ? t('prevCount', { p: prev, s: ss, e: prev - ss }) : t('noPrev')}</span></div>
+         <div class="step"><button data-cdec="${it.id}" aria-label="${t('less')}">−</button><input inputmode="numeric" data-cin="${it.id}" value="${v}" placeholder="0" aria-label="${esc(t('countedQty', { n: it.name }))}"><button data-cinc="${it.id}" aria-label="${t('more')}">+</button></div></div>`; }).join('') || `<p class="empty">${t('noStockItems')}</p>`}
+       <div class="row" style="margin-top:12px"><button class="btn" id="saveCount" ${st.length ? '' : 'disabled'}>${t('saveCount')}</button><button class="btn" id="copyCount" ${last ? '' : 'disabled'}>${t('copyCount')}</button><span id="cntMsg" class="s"></span></div>`;
     } else {
-      $('ownerBox').innerHTML = `<h2>การเชื่อมต่อ Google Sheet</h2>
-       <p class="s">ใส่ URL ของ Apps Script Web App และรหัสที่ตั้งไว้ใน Script Properties (TOKEN) ดูวิธีตั้งในไฟล์ README</p>
+      $('ownerBox').innerHTML = `<h2>${t('language')}</h2>
+       <div class="row" style="margin:8px 0 20px">${Object.keys(I18N).map(k => `<button class="btn" data-lang="${k}" aria-pressed="${k === LANG}">${esc(I18N[k]._name || k)}</button>`).join('')}</div>
+       <h2>${t('connTitle')}</h2>
+       <p class="s">${t('connHint')}</p>
        <div class="form" style="margin:12px 0">
-         <label class="full">Web App URL<input id="cUrl" value="${esc(S.conn.url)}" placeholder="https://script.google.com/macros/s/.../exec" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-         <label class="full">รหัส (TOKEN)<input id="cTok" value="${esc(S.conn.token)}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+         <label class="full">${t('url')}<input id="cUrl" value="${esc(S.conn.url)}" placeholder="https://script.google.com/macros/s/.../exec" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+         <label class="full">${t('token')}<input id="cTok" value="${esc(S.conn.token)}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
        </div>
-       <div class="row"><button class="btn go" id="saveConn">บันทึกและทดสอบส่ง</button><span id="connMsg" class="s">${esc(syncErr)}</span></div>
-       <p class="s" style="margin-top:16px">รอส่ง ${unsentCount(S)} รายการ · ส่งล่าสุด ${S.lastSync ? new Date(S.lastSync).toLocaleString('th-TH') : '-'}</p>
-       <div class="row"><button class="btn" id="resendAll">ส่งบิลทั้งหมดในเครื่องใหม่</button></div>
-       <p class="s">ใช้เมื่อสงสัยว่าข้อมูลใน Sheet ไม่ครบ ส่งซ้ำได้ไม่ทำให้ข้อมูลซ้ำ</p>`;
+       <div class="row"><button class="btn go" id="saveConn">${t('saveConn')}</button><span id="connMsg" class="s">${esc(syncErr)}</span></div>
+       <p class="s" style="margin-top:16px">${t('queue', { n: unsentCount(S), t: S.lastSync ? new Date(S.lastSync).toLocaleString(locale()) : '-' })}</p>
+       <div class="row"><button class="btn" id="resendAll">${t('resend')}</button></div>
+       <p class="s">${t('resendHint')}</p>`;
     }
   }
   function renderAll() { renderGrid(); renderBill(); renderToday(); renderClose(); renderOwner(); renderSync(); }
@@ -192,37 +228,38 @@ if (typeof document !== 'undefined') {
   const closeDlg = () => dim.classList.remove('on');
   function payDialog() {
     const tot = sum(basketLines());
-    openDlg(`<h2>รับเงิน</h2><div class="change">ยอดที่ต้องจ่าย<b style="color:var(--ink)">${baht(tot)} บาท</b></div>
-     <div>ลูกค้าให้มา (ไม่ต้องกดก็ได้)</div><div class="bills5">${[20, 50, 100, 500, 1000].map(v => `<button data-got="${v}">${v}</button>`).join('')}<button data-got="${tot}">พอดี</button></div>
-     <div class="change" id="chg">แตะจำนวนเงินที่ลูกค้าให้ เพื่อดูเงินทอน</div>
-     <button class="big go" id="confirmPay">บันทึกการขาย</button><button class="big ghost" data-close>กลับไปแก้รายการ</button>`);
+    openDlg(`<h2>${t('payTitle')}</h2><div class="change">${t('amountDue')}<b style="color:var(--ink)">${money(tot)}</b></div>
+     <div>${t('gave')}</div><div class="bills5">${(CFG.quickCash || [20, 50, 100, 500, 1000]).map(v => `<button data-got="${v}">${num(v)}</button>`).join('')}<button data-got="${tot}">${t('exact')}</button></div>
+     <div class="change" id="chg">${t('tapForChange')}</div>
+     <button class="big go" id="confirmPay">${t('saveSale')}</button><button class="big ghost" data-close>${t('backToBill')}</button>`);
   }
   function itemDialog(it) {
     const x = it || { name: '', price: '', packQty: '', packPrice: '', color: 0, stock: false };
-    openDlg(`<h2>${it ? 'แก้ไขสินค้า' : 'เพิ่มสินค้า'}</h2><div class="form">
-     <label class="full">ชื่อสินค้า<input id="fName" value="${esc(x.name)}"></label>
-     <label>ราคาต่อชิ้น (บาท)<input id="fPrice" type="number" inputmode="numeric" min="0" value="${x.price || ''}"></label>
-     <label>สีปุ่ม<div class="sw" id="fColor">${COLORS.map((c, i) => `<button data-c="${i}" aria-pressed="${i === x.color}" style="background:${c}" aria-label="สี ${i + 1}"></button>`).join('')}</div></label>
-     <label>ราคาแพ็ก: จำนวนชิ้น<input id="fPackQ" type="number" inputmode="numeric" min="0" value="${x.packQty || ''}" placeholder="เช่น 3"></label>
-     <label>ราคาแพ็ก: บาท<input id="fPackP" type="number" inputmode="numeric" min="0" value="${x.packPrice || ''}" placeholder="เช่น 20"></label>
-     <label class="full chk"><input type="checkbox" id="fStock" ${x.stock ? 'checked' : ''}> นับสต๊อกสินค้านี้ (ของที่ซื้อมาขายและเก็บได้นาน)</label></div>
-     <p class="s">ราคาแพ็ก เช่น 1 พวง 7 บาท 3 พวง 20 บาท ระบบคิดให้เองเมื่อกดครบ · ${it ? 'เปลี่ยนชื่อแล้ว ยอดเก่าใน Sheet ยังใช้ชื่อเดิม' : ''}</p>
+    openDlg(`<h2>${it ? t('editItem') : t('newItem')}</h2><div class="form">
+     <label class="full">${t('name')}<input id="fName" value="${esc(x.name)}"></label>
+     <label>${t('price')}<input id="fPrice" type="number" inputmode="decimal" min="0" value="${x.price || ''}"></label>
+     <label>${t('color')}<div class="sw" id="fColor">${COLORS.map((c, i) => `<button data-c="${i}" aria-pressed="${i === x.color}" style="background:${c}" aria-label="${t('color')} ${i + 1}"></button>`).join('')}</div></label>
+     <label>${t('packQty')}<input id="fPackQ" type="number" inputmode="numeric" min="0" value="${x.packQty || ''}" placeholder="3"></label>
+     <label>${t('packPrice')}<input id="fPackP" type="number" inputmode="decimal" min="0" value="${x.packPrice || ''}" placeholder="20"></label>
+     <label class="full chk"><input type="checkbox" id="fStock" ${x.stock ? 'checked' : ''}> ${t('stockCheck')}</label></div>
+     <p class="s">${t('packHint')}${it ? ' ' + t('renameHint') : ''}</p>
      <p id="fErr" class="s" style="color:var(--red)"></p>
-     <button class="big go" id="saveItem" data-id="${it ? it.id : ''}">บันทึก</button>
-     ${it ? `<button class="big alt" data-askdel="${it.id}" style="color:var(--red)">ลบสินค้านี้</button>` : ''}
-     <button class="big ghost" data-close>ยกเลิก</button>`);
+     <button class="big go" id="saveItem" data-id="${it ? it.id : ''}">${t('save')}</button>
+     ${it ? `<button class="big alt" data-askdel="${it.id}" style="color:var(--red)">${t('deleteItem')}</button>` : ''}
+     <button class="big ghost" data-close>${t('cancel')}</button>`);
   }
   function confirmDialog(msg, onYes) {
-    openDlg(`<h2>${msg}</h2><button class="big alt" id="yes" style="color:var(--red)">ยืนยัน</button><button class="big ghost" data-close>ไม่ใช่</button>`);
+    openDlg(`<h2>${msg}</h2><button class="big alt" id="yes" style="color:var(--red)">${t('confirm')}</button><button class="big ghost" data-close>${t('no')}</button>`);
     $('yes').onclick = () => { onYes(); closeDlg(); renderAll(); };
   }
   function showDone(bill) {
-    lastBillId = bill.id; $('doneAmt').textContent = baht(bill.total); $('done').classList.add('on');
+    lastBillId = bill.id; $('doneTxt').textContent = t('saved') + ' ' + money(bill.total); $('done').classList.add('on');
     clearTimeout(doneTimer); doneTimer = setTimeout(() => { $('done').classList.remove('on'); lastBillId = null; }, 60000);
   }
   function switchTab(name) {
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + name));
+    document.body.dataset.tab = name;
     renderAll(); window.scrollTo(0, 0);
   }
   function deleteBill(id) {
@@ -235,7 +272,7 @@ if (typeof document !== 'undefined') {
   async function sync(manual) {
     if (syncing || !S.conn.url) { renderSync(); return; }
     if (!unsentCount(S) && !manual) { renderSync(); return; }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { syncErr = 'ไม่มีอินเทอร์เน็ต'; renderSync(); return; }
+    if (navigator.onLine === false) { syncErr = t('noInternet'); renderSync(); return; }
     syncing = true; renderSync();
     const payload = buildPayload(S);
     try {
@@ -243,103 +280,104 @@ if (typeof document !== 'undefined') {
       const res = await fetch(S.conn.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), signal: ctl.signal });
       clearTimeout(tm);
       const out = await res.json();
-      if (!out.ok) throw new Error(out.error || 'ส่งไม่สำเร็จ');
+      if (!out.ok) throw new Error(out.error || t('sendFailed'));
       applySyncResult(S, payload, Date.now());
       syncErr = ''; save();
-      if (manual) toast('ส่งเข้า Sheet แล้ว');
+      if (manual) toast(t('sentToast'));
     } catch (e) {
       S.sales.forEach(b => { delete b.changedAfterSend; });
       Object.values(S.closes).forEach(c => { delete c.changedAfterSend; });
-      syncErr = e.name === 'AbortError' ? 'ส่งช้าเกินไป ลองใหม่ภายหลัง' : (e.message || 'ส่งไม่สำเร็จ');
-      if (manual) toast('ยังส่งไม่ได้');
+      syncErr = e.name === 'AbortError' ? t('timedOut') : (e.message || t('sendFailed'));
+      if (manual) toast(t('notSentToast'));
     } finally { syncing = false; renderAll(); }
   }
 
   /* ----- events ----- */
   document.addEventListener('click', e => {
-    const t = e.target.closest('button'); if (!t) return;
-    const d = t.dataset;
-    if (t.id === 'sync') { sync(true); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    const d = b.dataset;
+    if (b.id === 'sync') { sync(true); return; }
     if (d.tab) {
-      if (d.tab === 'owner') { openDlg(`<h2>หน้าสำหรับเจ้าของร้าน</h2><p>ใช้แก้ราคา เพิ่มหรือซ่อนสินค้า นับสต๊อก และตั้งการเชื่อมต่อ ถ้าไม่ได้ตั้งใจจะแก้ ให้กด กลับไปขาย</p><button class="big alt" id="enterOwner">เข้าหน้าเจ้าของร้าน</button><button class="big go" data-close>กลับไปขาย</button>`); return; }
+      if (d.tab === 'owner') { openDlg(`<h2>${t('ownerTitle')}</h2><p>${t('ownerBody')}</p><button class="big alt" id="enterOwner">${t('enterOwner')}</button><button class="big go" data-close>${t('backToSell')}</button>`); return; }
       switchTab(d.tab); return;
     }
-    if (t.id === 'enterOwner') { closeDlg(); switchTab('owner'); return; }
+    if (b.id === 'enterOwner') { closeDlg(); switchTab('owner'); return; }
     if (d.add || d.inc) {
       const id = d.add || d.inc; S.basket[id] = (S.basket[id] || 0) + 1; save(); renderGrid(); renderBill();
-      if (d.add) { const tile = document.querySelector(`[data-add="${id}"]`); if (tile) { tile.classList.add('hit'); setTimeout(() => tile.classList.remove('hit'), 250); } toast('+1 ' + item(id).name); }
+      if (d.add) { const tile = document.querySelector(`[data-add="${id}"]`); if (tile) { tile.classList.add('hit'); setTimeout(() => tile.classList.remove('hit'), 250); } toast(t('added', { n: item(id).name })); }
       return;
     }
     if (d.dec) { S.basket[d.dec] = Math.max(0, (S.basket[d.dec] || 0) - 1); save(); renderGrid(); renderBill(); return; }
-    if (t.id === 'clear') { S.basket = {}; S.editing = null; save(); renderGrid(); renderBill(); return; }
-    if (t.id === 'pay') {
+    if (b.id === 'clear') { S.basket = {}; S.editing = null; save(); renderGrid(); renderBill(); return; }
+    if (b.id === 'mview') { $('bill').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (b.id === 'pay' || b.id === 'mpay') {
       if (S.editing) {
-        const ls = basketLines(), b = S.sales.find(x => x.id === S.editing.id);
-        if (b) { b.lines = ls; b.total = sum(ls); markBill(b); }
-        S.basket = {}; S.editing = null; save(); toast('แก้บิลแล้ว'); renderAll(); sync(); return;
+        const ls = basketLines(), bill = S.sales.find(x => x.id === S.editing.id);
+        if (bill) { bill.lines = ls; bill.total = sum(ls); markBill(bill); }
+        S.basket = {}; S.editing = null; save(); toast(t('billEdited')); renderAll(); sync(); return;
       }
       payDialog(); return;
     }
     if ('close' in d) { closeDlg(); return; }
-    if (d.got) { const tot = sum(basketLines()), g = Number(d.got); $('chg').innerHTML = g >= tot ? `ทอน<b>${baht(g - tot)} บาท</b>` : `ยังขาดอีก ${baht(tot - g)} บาท`; return; }
-    if (t.id === 'confirmPay') {
-      const ls = basketLines(), b = { id: uid(), date: today(), ts: Date.now(), lines: ls, total: sum(ls), dirty: true };
-      S.sales.push(b); S.basket = {}; save(); closeDlg(); renderAll(); showDone(b); return;
+    if (d.got) { const tot = sum(basketLines()), g = Number(d.got); $('chg').innerHTML = g >= tot ? `${t('change')}<b>${money(g - tot)}</b>` : t('short', { a: money(tot - g) }); return; }
+    if (b.id === 'confirmPay') {
+      const ls = basketLines(), bill = { id: uid(), date: today(), ts: Date.now(), lines: ls, total: sum(ls), dirty: true };
+      S.sales.push(bill); S.basket = {}; save(); closeDlg(); renderAll(); showDone(bill); return;
     }
-    if (t.id === 'undo') { if (!lastBillId) return; const id = lastBillId; confirmDialog('ยกเลิกบิลที่เพิ่งบันทึก?', () => { deleteBill(id); lastBillId = null; $('done').classList.remove('on'); save(); toast('ยกเลิกบิลแล้ว'); }); return; }
-    if (d.delbill) { confirmDialog('ลบบิลนี้?', () => { deleteBill(d.delbill); save(); }); return; }
+    if (b.id === 'undo') { if (!lastBillId) return; const id = lastBillId; confirmDialog(t('confirmUndo'), () => { deleteBill(id); lastBillId = null; $('done').classList.remove('on'); save(); toast(t('billUndone')); }); return; }
+    if (d.delbill) { confirmDialog(t('confirmDelBill'), () => { deleteBill(d.delbill); save(); }); return; }
     if (d.editbill) {
-      const b = S.sales.find(x => x.id === d.editbill); if (!b) return;
-      if (basketLines().length && !S.editing) { openDlg(`<h2>มีรายการค้างอยู่ในหน้าขาย</h2><p>ให้จบบิลของลูกค้าตอนนี้ก่อน แล้วค่อยแก้บิลเก่า</p><button class="big go" data-close>ตกลง</button>`); return; }
-      S.basket = {}; b.lines.forEach(l => { if (item(l.itemId)) S.basket[l.itemId] = l.qty; });
-      S.editing = { id: b.id, ts: b.ts }; save(); switchTab('sell'); return;
+      const bill = S.sales.find(x => x.id === d.editbill); if (!bill) return;
+      if (basketLines().length && !S.editing) { openDlg(`<h2>${t('finishFirst')}</h2><p>${t('finishFirstBody')}</p><button class="big go" data-close>${t('ok')}</button>`); return; }
+      S.basket = {}; bill.lines.forEach(l => { if (item(l.itemId)) S.basket[l.itemId] = l.qty; });
+      S.editing = { id: bill.id, ts: bill.ts }; save(); switchTab('sell'); return;
     }
     /* close */
     if (d.di || d.dd) { const v = d.di || d.dd, cd = closeDraft(); cd.counts[v] = Math.max(0, (Number(cd.counts[v]) || 0) + (d.di ? 1 : -1)); renderClose(); return; }
-    if (t.id === 'saveClose' || t.id === 'holiday') {
-      const cd = closeDraft(), hol = t.id === 'holiday';
-      const cash = DENOMS.reduce((s, v) => s + v * (Number(cd.counts[v]) || 0), 0);
-      if (!hol && cd.float === '') { toast('ใส่เงินทอนตั้งต้นก่อน'); return; }
-      const fn = () => { S.closes[cd.date] = { date: cd.date, ts: Date.now(), float: hol ? '' : Number(cd.float) || 0, ice: hol ? '' : Number(cd.ice) || 0, cash: hol ? '' : cash, counts: Object.assign({}, cd.counts), closed: hol, dirty: true, changedAfterSend: syncing || undefined }; save(); toast(hol ? 'บันทึกวันหยุดแล้ว' : 'บันทึกปิดร้านแล้ว'); sync(); };
-      if (hol) confirmDialog('วันนี้ร้านหยุด?', fn); else { fn(); renderAll(); }
+    if (b.id === 'saveClose' || b.id === 'holiday') {
+      const cd = closeDraft(), hol = b.id === 'holiday', x = closeNumbers(cd);
+      if (!hol && cd.float === '') { toast(t('needFloat')); return; }
+      const fn = () => { S.closes[cd.date] = { date: cd.date, ts: Date.now(), float: hol ? '' : Number(cd.float) || 0, ice: hol ? '' : Number(cd.ice) || 0, cash: hol ? '' : x.cash, counts: Object.assign({}, cd.counts), closed: hol, dirty: true, changedAfterSend: syncing || undefined }; save(); toast(hol ? t('closedSaved') : t('closeSaved')); sync(); };
+      if (hol) confirmDialog(t('confirmClosed'), fn); else { fn(); renderAll(); }
       return;
     }
     /* owner */
     if (d.sub) { ownerSub = d.sub; renderOwner(); return; }
-    if (t.id === 'addItem') { itemDialog(null); return; }
+    if (d.lang) { S.lang = d.lang; LANG = pickLang(); save(); applyStatic(); renderAll(); return; }
+    if (b.id === 'addItem') { itemDialog(null); return; }
     if (d.edit) { itemDialog(item(d.edit)); return; }
     if (d.hide) { const it = item(d.hide); it.hidden = !it.hidden; save(); renderAll(); return; }
     if (d.up || d.down) { const i = Number(d.up || d.down), j = d.up ? i - 1 : i + 1; [S.items[i], S.items[j]] = [S.items[j], S.items[i]]; save(); renderAll(); return; }
-    if (d.c !== undefined && t.closest('#fColor')) { t.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
-    if (t.id === 'saveItem') {
+    if (d.c !== undefined && b.closest('#fColor')) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
+    if (b.id === 'saveItem') {
       const name = $('fName').value.trim(), price = Number($('fPrice').value) || 0, pq = Number($('fPackQ').value) || 0, pp = Number($('fPackP').value) || 0, stock = $('fStock').checked;
       const cb = dlg.querySelector('#fColor [aria-pressed=true]'), color = cb ? Number(cb.dataset.c) : 0;
-      if (!name) { $('fErr').textContent = 'ใส่ชื่อสินค้าก่อน'; return; }
-      if (S.items.some(x => x.name === name && x.id !== d.id)) { $('fErr').textContent = 'มีสินค้าชื่อนี้แล้ว'; return; }
-      if ((pq > 1) !== (pp > 0)) { $('fErr').textContent = 'ราคาแพ็กต้องใส่ทั้งจำนวนชิ้นและราคา'; return; }
+      if (!name) { $('fErr').textContent = t('errName'); return; }
+      if (S.items.some(x => x.name === name && x.id !== d.id)) { $('fErr').textContent = t('errDup'); return; }
+      if ((pq > 1) !== (pp > 0)) { $('fErr').textContent = t('errPack'); return; }
       if (d.id) Object.assign(item(d.id), { name, price, packQty: pq, packPrice: pp, color, stock });
       else S.items.push({ id: uid(), name, price, packQty: pq, packPrice: pp, color, stock, hidden: false });
       save(); closeDlg(); renderAll(); return;
     }
-    if (d.askdel) { const it = item(d.askdel); confirmDialog(`ลบ ${esc(it.name)}? ถ้าเป็นของตามเทศกาล ใช้ ซ่อน แทนได้`, () => { S.items = S.items.filter(x => x.id !== it.id); delete S.basket[it.id]; save(); }); return; }
+    if (d.askdel) { const it = item(d.askdel); confirmDialog(esc(t('confirmDelItem', { n: it.name })), () => { S.items = S.items.filter(x => x.id !== it.id); delete S.basket[it.id]; save(); }); return; }
     if (d.cinc || d.cdec) { const id = d.cinc || d.cdec; draft[id] = Math.max(0, Number(draft[id] || 0) + (d.cinc ? 1 : -1)); renderOwner(); return; }
-    if (t.id === 'saveCount') {
+    if (b.id === 'saveCount') {
       const counts = {}; S.items.filter(x => x.stock).forEach(it => { if (draft[it.id] !== undefined && draft[it.id] !== '') counts[it.id] = Number(draft[it.id]); });
-      if (!Object.keys(counts).length) { $('cntMsg').textContent = 'ยังไม่ได้ใส่จำนวน'; return; }
-      S.counts.push({ date: today(), ts: Date.now(), counts }); S.counts = S.counts.slice(-20); draft = {}; save(); renderOwner(); $('cntMsg').textContent = 'บันทึกแล้ว'; return;
+      if (!Object.keys(counts).length) { $('cntMsg').textContent = t('nothingEntered'); return; }
+      S.counts.push({ date: today(), ts: Date.now(), counts }); S.counts = S.counts.slice(-20); draft = {}; save(); renderOwner(); $('cntMsg').textContent = t('countSaved'); return;
     }
-    if (t.id === 'copyCount') {
+    if (b.id === 'copyCount') {
       const last = S.counts[S.counts.length - 1];
-      const rows = Object.entries(last.counts).map(([id, n]) => [dmy(last.date), (item(id) || { name: id }).name, n].join('\t'));
-      try { navigator.clipboard.writeText(rows.join('\n')).then(() => $('cntMsg').textContent = 'คัดลอกแล้ว ' + rows.length + ' แถว', () => $('cntMsg').textContent = 'คัดลอกไม่ได้'); } catch (err) { $('cntMsg').textContent = 'คัดลอกไม่ได้'; }
+      const rows = Object.entries(last.counts).map(([id, n]) => [last.date, (item(id) || { name: id }).name, n].join('\t'));
+      try { navigator.clipboard.writeText(rows.join('\n')).then(() => { $('cntMsg').textContent = t('copied', { n: rows.length }); }, () => { $('cntMsg').textContent = t('copyFail'); }); } catch (err) { $('cntMsg').textContent = t('copyFail'); }
       return;
     }
-    if (t.id === 'saveConn') {
+    if (b.id === 'saveConn') {
       S.conn = { url: $('cUrl').value.trim(), token: $('cTok').value.trim() };
-      if (S.conn.url && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(S.conn.url)) { $('connMsg').textContent = 'URL ควรขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec'; return; }
+      if (S.conn.url && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(S.conn.url)) { $('connMsg').textContent = t('urlBad'); return; }
       save(); sync(true); return;
     }
-    if (t.id === 'resendAll') { confirmDialog('ส่งบิลทั้งหมดในเครื่องใหม่?', () => { S.sales.forEach(b => { b.dirty = true; }); Object.values(S.closes).forEach(c => { c.dirty = true; }); save(); sync(true); }); return; }
+    if (b.id === 'resendAll') { confirmDialog(t('confirmResend'), () => { S.sales.forEach(x => { x.dirty = true; }); Object.values(S.closes).forEach(c => { c.dirty = true; }); save(); sync(true); }); return; }
   });
   document.addEventListener('input', e => {
     const ds = e.target.dataset || {};
@@ -349,18 +387,24 @@ if (typeof document !== 'undefined') {
     if (ds.den) { closeDraft().counts[ds.den] = clean(); updateCloseNumbers(); }
   });
   function updateCloseNumbers() {
-    const cd = closeDraft(), d = today();
-    const sales = S.sales.filter(s => s.date === d).reduce((t, b) => t + b.total, 0);
-    const cash = DENOMS.reduce((t, v) => t + v * (Number(cd.counts[v]) || 0), 0);
-    $('cCash').textContent = baht(cash);
-    $('cTr').textContent = baht(sales - (cash - (Number(cd.float) || 0) + (Number(cd.ice) || 0)));
+    const x = closeNumbers(closeDraft());
+    $('cCash').textContent = money(x.cash);
+    $('cTr').textContent = money(x.transfer);
   }
   dim.addEventListener('click', e => { if (e.target === dim) closeDlg(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
   window.addEventListener('online', () => sync());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderAll(); sync(); } });
   setInterval(() => sync(), 5 * 60 * 1000);
 
+  // keep the bill panel below the sticky header whatever its height
+  const hdr = document.querySelector('header');
+  const setHH = () => document.documentElement.style.setProperty('--hh', hdr.offsetHeight + 'px');
+  if (window.ResizeObserver) new ResizeObserver(setHH).observe(hdr); else window.addEventListener('resize', setHH);
+  setHH();
+
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  renderAll(); sync();
+  document.body.dataset.tab = 'sell';
+  applyStatic(); renderAll(); sync();
 }

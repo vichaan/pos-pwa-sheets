@@ -1,7 +1,7 @@
 {
-  "name": "ขายหน้าร้าน (pos-pwa-sheets)",
-  "short_name": "ขายหน้าร้าน",
-  "lang": "th",
+  "name": "Point of sale (pos-pwa-sheets)",
+  "short_name": "POS",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -4,7 +4,7 @@ A point-of-sale web app for small shops and market stalls, built to run on an ol
 It keeps selling with no internet connection and sends the day's sales to a Google Sheet when it gets back online.
 There is no server to run: the app is static files on GitHub Pages, and a Google Apps Script attached to the Sheet receives the data.
 
-It was built for a family flower and offering stall in a Thai market, run by a seller in her sixties, so the screen is big buttons, Thai text and as few steps as possible. Everything shop-specific lives in [`config.js`](config.js), so another shop can use it by changing one file.
+It was first built for a family flower stall in a Thai market, so the screen uses big buttons and as few steps as possible. Everything shop-specific lives in [`config.js`](config.js): products, currency, notes and coins, and the starting language. The interface is in English and Thai, and you can add another language in [`i18n.js`](i18n.js).
 
 [ภาษาไทยด้านล่าง](#ภาษาไทย)
 
@@ -14,8 +14,10 @@ It was built for a family flower and offering stall in a Thai market, run by a s
 |---|---|
 | **Sell** | One large button per product; tap to add to the current customer's bill, +/− to fix. Pack prices are worked out automatically (1 for 7, 3 for 20). Change calculator. "Undo this bill" stays on screen for a minute after saving. |
 | **Today** | Sales by product, every bill of the day, edit or delete today's bills only. |
-| **Close day** | Opening float, ice/other cash out, count the drawer by note and coin. Shows what the bank-transfer total should be, so the seller can check it against the bank app on her own. "Shop closed today" button. |
-| **Owner** (behind a confirm step) | Products and prices, button order, hide seasonal items, weekly stock count, Sheet connection. |
+| **Close day** | Opening float, cash paid out of the drawer, then count the drawer by note and coin. Shows what the bank-transfer total should be, so whoever closes can check it against the bank app. A "Shop closed today" button. |
+| **Owner** (behind a confirm step) | Products and prices, button order, hide seasonal items, weekly stock count, language, Sheet connection. |
+
+Works on phones, tablets and computers, upright or sideways. On narrow screens a bar at the bottom shows the bill total and the payment button.
 
 A status badge in the header shows how many records are waiting to be sent, or when the last sync succeeded.
 
@@ -39,28 +41,40 @@ iPad (Safari, added to Home Screen)              Google
 
 | File | |
 |---|---|
-| `config.js` | Shop title, storage key, starting product list |
+| `config.js` | Starting language, title, currency, notes and coins, starting product list |
+| `i18n.js` | Interface text in each language |
+| `examples/` | Ready-made configs, such as `thai-flower-stall.js` (Thai interface and products) |
 | `index.html`, `app.js` | The app |
 | `sw.js`, `manifest.webmanifest`, `*.png` | Offline cache and Home Screen install |
 | `apps-script/Code.gs`, `apps-script/appsscript.json` | Script that writes into the Sheet |
 | `tests/test.js` | Runs the Apps Script against an in-memory sheet, plus pricing and sync-state tests: `node tests/test.js` |
 
-## Sheet layout the script expects
+## Languages
 
-Header in row 5, data from row 6. Sheet names are constants at the top of `Code.gs`.
+The app starts in the language set in `config.js` (`language: 'th'`), or in the device's language when that is empty, and falls back to English. Staff can switch it under Owner › Settings.
 
-| Sheet | Columns the script writes |
-|---|---|
-| `ขายรายสินค้า` (sales lines) | A date · B product · C qty · D amount · E qty wasted · G note · H `record_id` (column F is left for your own formula) |
-| `Daily Sales` (one row per date, dates pre-filled in A) | D opening float · E ice · G counted cash · O closed (checkbox) |
-| `สินค้า` (products) | A name · B type · D price (only for products the Sheet doesn't have yet) |
+To add a language, copy the `en` block in `i18n.js`, give it a new key (for example `vi`), set `_name` and `_locale`, and translate the values. Anything left out shows in English. `node tests/test.js` lists keys that are missing.
+
+## The Sheet
+
+Run **POS › Set up sheets** once and the script creates three sheets in English:
+
+| Sheet | Columns | Written by the app |
+|---|---|---|
+| `Products` | Product · Type · Unit · Price · Unit cost · Opening qty | name, type and price of products the Sheet doesn't have yet |
+| `Sales lines` | Date · Product · Qty · Amount · Waste qty · Note · record_id | one row per product per bill |
+| `Daily` | Date · Sales (app) · Bank transfers · Opening float · Cash paid out · Counted cash · Expected cash · Difference · Net cash (to deposit) · Closed · Note | float, cash paid out, counted cash, closed. You type the bank transfers. |
+
+The script finds columns by their header text, not by letter, so you can move columns, add your own, or put the header lower down (anywhere in rows 1–10). It also accepts other header names: the lists are at the top of `Code.gs`, and you can add names in your own language. A sheet you already use keeps working as long as its headers match one of those names; the original Thai sheet (`ขายรายสินค้า`, `Daily Sales`, `สินค้า`) is already in the lists.
+
+When a date arrives that `Daily` doesn't have yet, the script adds a row and copies the formulas from the row above, so the sheet never runs out of dates.
 
 ## Setup (about 20 minutes)
 
-1. **Sheet:** Extensions › Apps Script › paste `apps-script/Code.gs`. Project Settings: time zone, and a Script Property `TOKEN` with a long secret. Deploy › New deployment › Web app, execute as **Me**, access **Anyone**. Copy the `/exec` URL.
+1. **Sheet:** create a Google Sheet (or use yours). Extensions › Apps Script › paste `apps-script/Code.gs` › save. Project Settings: set the time zone. Reload the Sheet, then run **POS › Set up sheets / show TOKEN**: it creates the sheets and a random TOKEN, and shows it. Deploy › New deployment › Web app, execute as **Me**, access **Anyone**. Copy the `/exec` URL.
    After editing the script later, update the existing deployment to a new version, or the app keeps calling the old code.
-2. **App:** fork this repo, edit `config.js`, enable GitHub Pages (Settings › Pages › branch `main`, root).
-3. **iPad:** open the Pages URL in Safari › Share › Add to Home Screen. Always open it from that icon. In the app: ⚙ › Connection › paste the URL and TOKEN.
+2. **App:** fork this repo, edit `config.js` (or copy one from `examples/`), enable GitHub Pages (Settings › Pages › branch `main`, root).
+3. **iPad:** open the Pages URL in Safari › Share › Add to Home Screen. Always open it from that icon. In the app: ⚙ Owner › Settings › paste the URL and TOKEN.
 4. Turn off Wi-Fi and reopen the app to check it works offline.
 
 To ship an update, change `VERSION` in `sw.js` so devices fetch the new files.
@@ -69,7 +83,6 @@ To ship an update, change `VERSION` in `sw.js` so devices fetch the new files.
 
 - Data stays on the device until it syncs. Clearing Safari's website data before a sync loses it.
 - One device per shop; there is no merge between devices.
-- The `Daily Sales` sheet needs a row for each date in advance.
 - Stock counts are not synced yet (there is a copy button instead).
 
 ## Security
@@ -111,16 +124,16 @@ Public domain ([Unlicense](LICENSE)). Use, copy and change it for anything, no c
 แอปขายหน้าร้านสำหรับร้านเล็กและแผงในตลาด ใช้บน iPad เก่าได้ ขายได้แม้ไม่มีเน็ต แล้วส่งยอดเข้า Google Sheet เองเมื่อต่อเน็ต ไม่ต้องมีเซิร์ฟเวอร์
 
 **นำไปใช้กับร้านของคุณ**
-1. Fork repo นี้ แก้ `config.js` ใส่ชื่อร้านและรายชื่อสินค้า
+1. Fork repo นี้ แก้ `config.js` ใส่ภาษา ชื่อร้าน และรายชื่อสินค้า (ร้านไทยคัดลอก `examples/thai-flower-stall.js` ไปทับ `config.js` แล้วแก้สินค้าได้เลย)
 2. เปิด GitHub Pages: Settings › Pages › Branch `main` / root
-3. ใน Google Sheet: Extensions › Apps Script › วางโค้ดจาก `apps-script/Code.gs` › ตั้ง Script Property ชื่อ `TOKEN` › Deploy เป็น Web app (Execute as: Me, Who has access: Anyone) › คัดลอก URL ที่ลงท้ายด้วย `/exec`
+3. ใน Google Sheet: Extensions › Apps Script › วางโค้ดจาก `apps-script/Code.gs` › บันทึก › รีโหลด Sheet › เมนู POS › Set up sheets (สร้างชีตและ TOKEN ให้เอง) › Deploy เป็น Web app (Execute as: Me, Who has access: Anyone) › คัดลอก URL ที่ลงท้ายด้วย `/exec`
 4. บน iPad เปิดลิงก์ Pages ใน Safari › แชร์ › เพิ่มไปยังหน้าจอโฮม แล้วเปิดจากไอคอนนั้นเท่านั้น
-5. ในแอป ⚙ เจ้าของร้าน › การเชื่อมต่อ › วาง URL กับ TOKEN › บันทึกและทดสอบส่ง
+5. ในแอป ⚙ เจ้าของร้าน › ตั้งค่า › วาง URL กับ TOKEN › บันทึกและทดสอบส่ง
 
 **ใช้งานประจำวัน**
 - เช้า: แท็บ ปิดร้าน › ใส่เงินทอนตั้งต้น
 - ระหว่างวัน: แตะสินค้า › รับเงิน › บันทึกการขาย
-- ปิดร้าน: ใส่ค่าน้ำแข็ง นับเงินตามแบงก์ › เทียบช่องสีเขียวกับยอดโอนในแอปธนาคาร › บันทึกปิดร้าน
+- ปิดร้าน: ใส่เงินสดที่จ่ายออกจากลิ้นชัก นับเงินตามแบงก์และเหรียญ › เทียบช่องสีเขียวกับยอดโอนในแอปธนาคาร › บันทึกปิดร้าน
 - วันหยุด: แท็บ ปิดร้าน › วันนี้ร้านหยุด
 - ต่อ Wi-Fi แล้วเปิดแอป ข้อมูลจะส่งเอง ป้าย "ส่งแล้ว hh:mm" มุมบนแปลว่าเข้า Sheet แล้ว
 
@@ -133,6 +146,7 @@ Public domain ([Unlicense](LICENSE)). Use, copy and change it for anything, no c
 
 **ข้อควรระวัง**
 - ห้ามลบแอปหรือล้างข้อมูล Safari ถ้าป้ายมุมบนยังขึ้น "รอส่ง"
-- หน้า Daily Sales ต้องมีแถวของวันที่ล่วงหน้า ก่อนขึ้นปีใหม่ให้เพิ่มแถวของปีถัดไป
+- เปลี่ยนภาษาได้ที่ ⚙ เจ้าของร้าน › ตั้งค่า › ภาษา
+- Sheet เดิมที่หัวคอลัมน์เป็นภาษาไทยใช้ต่อได้ ไม่ต้องสร้างใหม่ ถ้าวันที่ยังไม่มีในหน้า Daily Sales สคริปต์จะเพิ่มแถวให้เอง
 - แก้ `Code.gs` แล้วต้อง Deploy เป็นเวอร์ชันใหม่ทุกครั้ง
 - อัปเดตแอปแล้วให้เปลี่ยน `VERSION` ใน `sw.js`

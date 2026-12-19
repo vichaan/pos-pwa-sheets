@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
@@ -7,16 +7,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="ขายหน้าร้าน">
+<meta name="apple-mobile-web-app-title" content="POS">
 <meta name="theme-color" content="#f29a1f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>ขายหน้าร้าน</title>
+<title>Point of sale</title>
 <style>
 :root{color-scheme:light;--bg:#fffaf2;--card:#fff;--ink:#231b10;--mute:#7a6a55;--line:#eadfcc;--gold:#f29a1f;--leaf:#1f7a45;--red:#c0392b;--sun:#fff1d6}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Sarabun","Thonburi","Noto Sans Thai",system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI","Sarabun","Thonburi","Noto Sans Thai",sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 h1,h2,h3{margin:0;line-height:1.25}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -25,7 +25,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid var(--line)
 .n{font-variant-numeric:tabular-nums;font-weight:700}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--gold);color:#2a1700;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header{display:flex;align-items:center;gap:8px 12px;padding:8px 16px;background:var(--gold);color:#2a1700;flex-wrap:wrap;position:sticky;top:0;z-index:5}
 header h1{font-size:24px;flex:1 1 auto}
 #sync{font-size:15px;background:rgba(255,255,255,.35);border-radius:10px;padding:6px 10px;min-height:44px}
 #sync.warn{background:#fff;color:var(--red);font-weight:700}
@@ -42,15 +42,15 @@ header h1{font-size:24px;flex:1 1 auto}
 .tile{position:relative;min-height:118px;border-radius:16px;padding:12px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;background:var(--card);border:2px solid var(--line);box-shadow:0 3px 0 var(--line);transition:transform .08s,background .25s}
 .tile:active{transform:translateY(2px);box-shadow:none}
 .tile.hit{background:var(--sun)}
-.tile .nm{font-size:21px;font-weight:600;line-height:1.25}
+.tile .nm{font-size:21px;font-weight:600;line-height:1.25;padding-right:22px;overflow-wrap:anywhere}
 .tile .p{font-size:22px;font-weight:700}
 .tile .p small{font-size:14px;font-weight:500;color:var(--mute);display:block}
 .tile .warn{font-size:14px;color:var(--red);font-weight:600}
 .tile .q{position:absolute;top:-10px;right:-10px;min-width:40px;height:40px;border-radius:20px;background:var(--leaf);color:#fff;font-weight:700;font-size:21px;line-height:40px;text-align:center;padding:0 8px}
 .c0{border-left:10px solid var(--gold)}.c1{border-left:10px solid #e2558c}.c2{border-left:10px solid #2f8fd8}.c3{border-left:10px solid var(--leaf)}
-.bill{position:sticky;top:84px;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.bill{position:sticky;top:calc(var(--hh,72px) + 12px);background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .bill.editing{border-color:var(--gold);box-shadow:0 0 0 3px var(--sun)}
-.lines{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
+.lines{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - var(--hh,72px) - 300px);min-height:60px;overflow:auto}
 .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .line .nm{font-weight:600}.line .amt{font-weight:700;text-align:right;white-space:nowrap}
 .step{display:flex;align-items:center;gap:8px}
@@ -65,7 +65,18 @@ header h1{font-size:24px;flex:1 1 auto}
 .done{display:none;background:var(--sun);border-radius:14px;padding:10px 12px;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .done.on{display:flex}
 .done button{min-height:48px;padding:0 14px;border-radius:12px;background:var(--card);color:var(--red);font-weight:600}
-@media(max-width:800px){.sell{grid-template-columns:1fr}.bill{position:static}}
+@media(max-width:900px){.sell{grid-template-columns:minmax(0,1fr) 290px;gap:12px}.grid{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}.tile{min-height:104px}.tile .nm{font-size:19px}.tile .p{font-size:20px}}
+@media(max-width:640px){.sell{grid-template-columns:1fr}.bill{position:static}.lines{max-height:none}
+ body[data-tab=sell].hasbill{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+ body[data-tab=sell].hasbill .mbar{display:flex}
+ body[data-tab=sell].hasbill .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+ header h1{font-size:20px}.tabs{width:100%}.tabs button{flex:1 1 auto;padding:0 10px;font-size:16px;min-height:44px}#sync{min-height:40px;font-size:14px}}
+@media(max-height:520px) and (orientation:landscape){header{position:static}.bill{top:12px}.lines{max-height:calc(100vh - 290px)}}
+.mbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:6;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:2px solid var(--line);box-shadow:0 -4px 12px rgba(0,0,0,.08)}
+.mbar button{min-height:56px;border-radius:14px;font-weight:700;font-size:20px}
+.mv2{flex:1 1 auto;display:flex;align-items:center;gap:10px;background:var(--sun);padding:0 14px;text-align:left}.mv2 b{font-size:26px;margin-left:auto}
+.cnt2{background:var(--leaf);color:#fff;border-radius:16px;min-width:32px;height:32px;line-height:32px;text-align:center;font-size:17px;padding:0 8px}
+#mpay{flex:0 0 42%}
 
 .panel{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:16px;max-width:900px;margin-bottom:16px}
 .panel h2{margin-bottom:8px}
@@ -75,12 +86,16 @@ table{width:100%;border-collapse:collapse;margin:8px 0 16px}th,td{padding:10px 8
 th{font-size:15px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right;white-space:nowrap}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .btn{min-height:48px;padding:0 16px;border-radius:12px;background:var(--sun);font-weight:600}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .btn.danger{color:var(--red)}.btn.go{background:var(--leaf);color:#fff}
-.billrow{display:grid;grid-template-columns:64px minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.billrow{display:grid;grid-template-columns:72px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .billrow .t{color:var(--mute)}
-@media(max-width:600px){.billrow{grid-template-columns:52px minmax(0,1fr) auto}}
+.billrow .ba{display:flex;gap:6px}
+@media(max-width:600px){.billrow{grid-template-columns:60px minmax(0,1fr) auto}.billrow .ba{grid-column:1/-1;justify-content:flex-end}}
+.tw{overflow-x:auto}
 
 .cnt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.cnts{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));column-gap:24px}
 .sum3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
 .sum3 div{background:var(--sun);border-radius:14px;padding:12px}.sum3 b{display:block;font-size:30px}
 .sum3 .hl{background:#e6f4ea}
@@ -116,13 +131,13 @@ th{font-size:15px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right;w
 </head>
 <body>
 <header>
-  <h1>ขายหน้าร้าน</h1>
+  <h1 id="appTitle">Point of sale</h1>
   <button id="sync" aria-live="polite"></button>
   <nav class="tabs" role="tablist">
-    <button data-tab="sell" aria-selected="true">ขาย</button>
-    <button data-tab="today" aria-selected="false">ยอดวันนี้</button>
-    <button data-tab="close" aria-selected="false">ปิดร้าน</button>
-    <button data-tab="owner" class="own" aria-selected="false">⚙ เจ้าของร้าน</button>
+    <button data-tab="sell" aria-selected="true" data-i18n="tabSell">Sell</button>
+    <button data-tab="today" aria-selected="false" data-i18n="tabToday">Today</button>
+    <button data-tab="close" aria-selected="false" data-i18n="tabClose">Close day</button>
+    <button data-tab="owner" class="own" aria-selected="false">⚙ <span data-i18n="tabOwner">Owner</span></button>
   </nav>
 </header>
 
@@ -130,12 +145,12 @@ th{font-size:15px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right;w
   <div class="sell">
     <div class="grid" id="grid"></div>
     <aside class="bill" id="bill" aria-live="polite">
-      <h2 id="billTitle">ลูกค้าคนนี้</h2>
+      <h2 id="billTitle"></h2>
       <div class="lines" id="lines"></div>
-      <div class="total"><span>รวม</span><b class="n" id="total">0</b></div>
-      <button class="big go" id="pay">รับเงิน</button>
-      <button class="big ghost" id="clear">ล้างรายการ</button>
-      <div class="done" id="done"><span>บันทึกแล้ว <b class="n" id="doneAmt"></b> บาท</span><button id="undo">ยกเลิกบิลนี้</button></div>
+      <div class="total"><span data-i18n="total">Total</span><b class="n" id="total">0</b></div>
+      <button class="big go" id="pay"></button>
+      <button class="big ghost" id="clear"></button>
+      <div class="done" id="done"><span id="doneTxt" class="n"></span><button id="undo" data-i18n="undoBill">Undo this bill</button></div>
     </aside>
   </div>
 </section>
@@ -143,16 +158,18 @@ th{font-size:15px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right;w
 <section class="view" id="v-close"><div class="panel" id="closeBox"></div></section>
 <section class="view" id="v-owner">
   <div class="sub">
-    <button data-sub="items" aria-pressed="true">สินค้าและราคา</button>
-    <button data-sub="stock" aria-pressed="false">นับสต๊อก</button>
-    <button data-sub="conn" aria-pressed="false">การเชื่อมต่อ</button>
+    <button data-sub="items" aria-pressed="true" data-i18n="subItems">Products</button>
+    <button data-sub="stock" aria-pressed="false" data-i18n="subStock">Stock count</button>
+    <button data-sub="settings" aria-pressed="false" data-i18n="subSettings">Settings</button>
   </div>
   <div class="panel" id="ownerBox"></div>
 </section>
 
+<div class="mbar" id="mbar"><button id="mview" class="mv2"><span class="cnt2" id="mcount">0</span><b class="n" id="mtotal">0</b></button><button class="go" id="mpay"></button></div>
 <div class="dim" id="dim"><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
