@@ -9,7 +9,10 @@ class Range { constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr
   clearContent() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.set(this.r + i, this.c + j, ''); return this; } }
 class Sheet { constructor(name, rows) { this.name = name; this.rows = rows; this.cells = {}; }
   get(r, c) { const v = this.cells[r + ',' + c]; return v === undefined ? '' : v; }
-  set(r, c, v) { if (c === 6 && this.name === 'ขายรายสินค้า') throw new Error('wrote to formula column F'); this.cells[r + ',' + c] = v; }
+  // like Sheets: a leading ' stores the rest as plain text; any other string starting with = would become a formula
+  set(r, c, v) { if (c === 6 && this.name === 'ขายรายสินค้า') throw new Error('wrote to formula column F');
+    if (typeof v === 'string' && v[0] === '=') throw new Error('formula written: ' + v);
+    if (typeof v === 'string' && v[0] === "'") v = v.slice(1); this.cells[r + ',' + c] = v; }
   getMaxRows() { return this.rows; }
   getRange(r, c, nr, nc) { assert(r >= 1 && r + nr - 1 <= this.rows, 'row out of range ' + r); return new Range(this, r, c, nr, nc); } }
 
@@ -49,6 +52,17 @@ assert.strictEqual(daily.get(9, 15), true); assert.strictEqual(daily.get(9, 4), 
 
 // 4) unknown date fails loudly
 assert.throws(() => ctx.handle_(ss, { closes: [{ date: '2027-01-01', closed: false, float: 1, ice: 0, cash: 1 }] }), /ไม่พบวันที่/);
+
+// 5) formula-looking names are stored as text, bad input writes nothing
+ctx.handle_(ss, { items: [], sales: [{ billId: 'F', date: '2026-12-03', lines: [{ name: '=IMPORTXML("http://x","//a")', qty: 1, amount: 5 }] }], deletedBills: [], closes: [] });
+let found = false; for (let i = 6; i <= 20; i++) if (sales.get(i, 2) === '=IMPORTXML("http://x","//a")') found = true;
+assert.ok(found);
+const before = JSON.stringify(sales.cells);
+assert.throws(() => ctx.handle_(ss, { sales: [{ billId: 'G', date: '2026-12-03', lines: [{ name: 'x', qty: -1, amount: 5 }] }] }), /ข้อมูลไม่ถูกต้อง/);
+assert.throws(() => ctx.handle_(ss, { sales: [{ billId: 'bad id!', date: '2026-12-03', lines: [] }] }), /billId/);
+assert.throws(() => ctx.handle_(ss, { closes: [{ date: '2026-13-40', float: 1 }] }), /วันที่/);
+assert.strictEqual(JSON.stringify(sales.cells), before);
+assert.strictEqual(ctx.safeEqual_('abc', 'abc'), true); assert.strictEqual(ctx.safeEqual_('abc', 'abd'), false); assert.strictEqual(ctx.safeEqual_('ab', 'abc'), false);
 
 // ---- app helpers ----
 global.window = { POS_CONFIG: require(path.join(ROOT, 'config.js')) };

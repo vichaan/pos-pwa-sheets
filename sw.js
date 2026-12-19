@@ -1,6 +1,6 @@
 /* Offline cache for the app shell. Bump VERSION whenever any file changes,
    so the iPad picks up the new files on its next online visit. */
-const VERSION = 'pos-pwa-sheets-v1';
+const VERSION = 'pos-pwa-sheets-v2';
 const FILES = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

@@ -70,12 +70,39 @@ To ship an update, change `VERSION` in `sw.js` so devices fetch the new files.
 - Data stays on the device until it syncs. Clearing Safari's website data before a sync loses it.
 - One device per shop; there is no merge between devices.
 - The `Daily Sales` sheet needs a row for each date in advance.
-- Anyone with the web app URL and the TOKEN can write to the Sheet. Keep the TOKEN private and change it if it leaks.
 - Stock counts are not synced yet (there is a copy button instead).
+
+## Security
+
+What an outsider can and cannot do:
+
+| They have | They can |
+|---|---|
+| The GitHub Pages link | Open an empty copy of the app. Its data lives in their own browser; it has no Sheet URL or TOKEN, so it cannot reach your Sheet. |
+| The Apps Script `/exec` URL only | Nothing: every request without the right TOKEN is rejected. |
+| The `/exec` URL **and** the TOKEN | Add, replace or clear sales rows written by the app, and fill day-close cells, in that one Sheet. They cannot read the Sheet, and they cannot touch other files. |
+| The iPad, unlocked | Everything the seller can do, including the owner page (its confirm step is a guard against accidents, not a lock). |
+
+Nothing secret is in this repo. The Sheet ID, the `/exec` URL and the TOKEN live only in Script Properties and on the device.
+
+Measures in the code:
+- The TOKEN is checked in constant time and must be at least 20 characters.
+- `@OnlyCurrentDoc` limits the script to the Sheet it is attached to, instead of all your spreadsheets.
+- Every request is validated before anything is written: dates, ids, quantities and amounts within limits, a size cap per request. A bad request writes nothing.
+- Text is written as plain text (a leading `'`), so a product name such as `=IMPORTXML(...)` can never become a formula.
+- The page sends a Content-Security-Policy that only allows its own files and the two Google Apps Script hosts, and no referrer.
+- Product names are HTML-escaped before rendering.
+
+Your part:
+- Use a long random TOKEN (for example a password-manager password of 32+ characters) and never commit it.
+- Keep the Sheet itself shared only with people who need it; do not set it to "Anyone with the link".
+- Lock the iPad with a passcode.
+- If the TOKEN or the iPad is lost: change `TOKEN` in Script Properties (takes effect immediately), then enter the new one on the device. To cut off the old URL as well, archive the deployment and create a new one.
+- Look at the "Executions" page in Apps Script now and then for calls you don't expect.
 
 ## License
 
-MIT
+Public domain ([Unlicense](LICENSE)). Use, copy and change it for anything, no credit needed.
 
 ---
 
@@ -96,6 +123,13 @@ MIT
 - ปิดร้าน: ใส่ค่าน้ำแข็ง นับเงินตามแบงก์ › เทียบช่องสีเขียวกับยอดโอนในแอปธนาคาร › บันทึกปิดร้าน
 - วันหยุด: แท็บ ปิดร้าน › วันนี้ร้านหยุด
 - ต่อ Wi-Fi แล้วเปิดแอป ข้อมูลจะส่งเอง ป้าย "ส่งแล้ว hh:mm" มุมบนแปลว่าเข้า Sheet แล้ว
+
+**ความปลอดภัย (สรุป)**
+- มีแค่ลิงก์ GitHub Pages: เปิดแอปเปล่าได้ แต่เข้าถึง Sheet ของคุณไม่ได้
+- ต้องมีทั้ง URL `/exec` **และ** TOKEN จึงเขียนข้อมูลเข้า Sheet ได้ และอ่าน Sheet ไม่ได้
+- ใน repo ไม่มีลิงก์ Sheet หรือรหัสใดๆ รหัสอยู่ใน Script Properties กับใน iPad เท่านั้น
+- ใช้ TOKEN ยาว 32 ตัวขึ้นไป ตั้งรหัสล็อก iPad และอย่าแชร์ Sheet แบบ "ทุกคนที่มีลิงก์"
+- TOKEN หลุดหรือ iPad หาย: เปลี่ยน TOKEN ใน Script Properties แล้วใส่ใหม่ในเครื่อง
 
 **ข้อควรระวัง**
 - ห้ามลบแอปหรือล้างข้อมูล Safari ถ้าป้ายมุมบนยังขึ้น "รอส่ง"

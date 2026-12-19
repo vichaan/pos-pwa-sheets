@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc */
 /**
  * pos-pwa-sheets: receives sales from the POS PWA and writes them into this Google Sheet.
  * รับข้อมูลจากแอป ขายหน้าร้าน แล้วเขียนลง Google Sheet นี้ (เปลี่ยนชื่อหน้าได้ที่ตัวแปรด้านล่าง)
@@ -13,6 +14,10 @@ var SHEET_ITEMS = 'สินค้า';
 var FIRST_ROW = 6;
 var ID_COL = 8;      // H ในหน้า ขายรายสินค้า
 var NOTE = 'จากแอป';
+var MIN_TOKEN_LEN = 20;     // ไม่รับ TOKEN ที่สั้นกว่านี้
+var MAX_BODY = 200000;      // ขนาดข้อมูลสูงสุดต่อครั้ง (ตัวอักษร)
+var MAX_BILLS = 500, MAX_LINES = 50, MAX_ITEMS = 300, MAX_CLOSES = 60;
+var MAX_TEXT = 80, MAX_QTY = 10000, MAX_AMOUNT = 1000000;
 
 function doGet() {
   return json_({ ok: true, app: 'pos-pwa-sheets' });
@@ -20,9 +25,12 @@ function doGet() {
 
 function doPost(e) {
   var body;
-  try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'ข้อมูลไม่ถูกต้อง' }); }
-  var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-  if (!token || body.token !== token) return json_({ ok: false, error: 'รหัส (TOKEN) ไม่ถูกต้อง' });
+  var raw = e && e.postData && e.postData.contents || '';
+  if (raw.length > MAX_BODY) return json_({ ok: false, error: 'ข้อมูลใหญ่เกินไป' });
+  try { body = JSON.parse(raw); } catch (err) { return json_({ ok: false, error: 'ข้อมูลไม่ถูกต้อง' }); }
+  var token = PropertiesService.getScriptProperties().getProperty('TOKEN') || '';
+  if (token.length < MIN_TOKEN_LEN) return json_({ ok: false, error: 'ตั้ง TOKEN ใน Script Properties ให้ยาวอย่างน้อย ' + MIN_TOKEN_LEN + ' ตัวอักษร' });
+  if (typeof body.token !== 'string' || !safeEqual_(body.token, token)) return json_({ ok: false, error: 'รหัส (TOKEN) ไม่ถูกต้อง' });
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return json_({ ok: false, error: 'ระบบกำลังทำงาน ลองใหม่อีกครั้ง' });
   try {
@@ -36,11 +44,47 @@ function doPost(e) {
 }
 
 function handle_(ss, body) {
+  validate_(body);
   var tz = ss.getSpreadsheetTimeZone();
   var added = addItems_(sheet_(ss, SHEET_ITEMS), body.items || []);
   var lines = writeSales_(sheet_(ss, SHEET_SALES), body.sales || [], body.deletedBills || []);
   var closes = writeCloses_(sheet_(ss, SHEET_DAILY), tz, body.closes || []);
   return { itemsAdded: added, linesWritten: lines, closesWritten: closes };
+}
+
+/** เทียบรหัสโดยใช้เวลาเท่ากันทุกกรณี ไม่บอกใบ้ว่าตรงไปกี่ตัว */
+function safeEqual_(a, b) {
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/** ตรวจข้อมูลทั้งหมดก่อนเขียน ถ้ามีอะไรผิดจะไม่เขียนอะไรเลย */
+function validate_(body) {
+  function bad(msg) { throw new Error('ข้อมูลไม่ถูกต้อง: ' + msg); }
+  function arr(v, max, name) { if (v === undefined) return []; if (!Array.isArray(v) || v.length > max) bad(name); return v; }
+  function date(v) { if (!/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v))) bad('วันที่ ' + v); }
+  function num(v, max, name) { if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > max) bad(name); }
+  function optNum(v, max, name) { if (v !== '' && v !== null && v !== undefined) num(v, max, name); }
+  function text(v, name) { if (typeof v !== 'string' || !v.trim() || v.length > MAX_TEXT) bad(name); }
+  function id(v) { if (!/^[A-Za-z0-9_-]{1,40}$/.test(String(v))) bad('billId'); }
+  body.sales = arr(body.sales, MAX_BILLS, 'sales');
+  body.sales.forEach(function (b) {
+    id(b.billId); date(b.date);
+    arr(b.lines, MAX_LINES, 'lines').forEach(function (l) { text(l.name, 'ชื่อสินค้า'); num(l.qty, MAX_QTY, 'จำนวน'); num(l.amount, MAX_AMOUNT, 'ยอดเงิน'); });
+  });
+  body.deletedBills = arr(body.deletedBills, MAX_BILLS, 'deletedBills');
+  body.deletedBills.forEach(id);
+  body.items = arr(body.items, MAX_ITEMS, 'items');
+  body.items.forEach(function (it) { text(it.name, 'ชื่อสินค้า'); optNum(it.price, MAX_AMOUNT, 'ราคา'); });
+  body.closes = arr(body.closes, MAX_CLOSES, 'closes');
+  body.closes.forEach(function (c) { date(c.date); optNum(c.float, MAX_AMOUNT, 'เงินทอน'); optNum(c.ice, MAX_AMOUNT, 'ค่าน้ำแข็ง'); optNum(c.cash, MAX_AMOUNT, 'เงินนับได้'); });
+}
+
+/** เขียนข้อความเป็นข้อความเสมอ: ใส่ ' นำหน้า กันข้อความที่ขึ้นต้นด้วย = + - @ กลายเป็นสูตร (formula injection) และกันชื่ออย่าง 1/2 กลายเป็นวันที่ */
+function text_(v) {
+  return "'" + String(v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_TEXT);
 }
 
 function sheet_(ss, name) {
@@ -77,7 +121,7 @@ function addItems_(sh, items) {
     var idx = names.indexOf('');
     if (idx < 0) throw new Error('หน้า สินค้า เต็ม เพิ่มแถวก่อน');
     var row = FIRST_ROW + idx;
-    sh.getRange(row, 1, 1, 2).setValues([[name, it.stock ? 'ซื้อมาขาย' : '']]);
+    sh.getRange(row, 1, 1, 2).setValues([[text_(name), it.stock ? 'ซื้อมาขาย' : '']]);
     if (it.price) sh.getRange(row, 4, 1, 1).setValues([[Number(it.price)]]);
     names[idx] = name; have[name] = true; added++;
   });
@@ -111,8 +155,8 @@ function writeSales_(sh, sales, deletedBills) {
     (b.lines || []).forEach(function (l, k) {
       if (!free.length) throw new Error('หน้า ขายรายสินค้า เต็ม เพิ่มแถวก่อน');
       var row = free.shift();
-      sh.getRange(row, 1, 1, 5).setValues([[toDate_(b.date), String(l.name), Number(l.qty), Number(l.amount), 0]]);
-      sh.getRange(row, 7, 1, 2).setValues([[NOTE, b.billId + ':' + k]]);
+      sh.getRange(row, 1, 1, 5).setValues([[toDate_(b.date), text_(l.name), Number(l.qty), Number(l.amount), 0]]);
+      sh.getRange(row, 7, 1, 2).setValues([[NOTE, text_(b.billId + ':' + k)]]);
       written++;
     });
   });
