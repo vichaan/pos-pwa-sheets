@@ -53,7 +53,15 @@ iPad (Safari, added to Home Screen)              Google
 
 The app starts in the language set in `config.js` (`language: 'th'`), or in the device's language when that is empty, and falls back to English. Anyone using the app can switch it with the 🌐 button in the header (it asks first, so a stray tap changes nothing). Set `languageSwitch: false` in `config.js` to hide that button.
 
-To add a language, copy the `en` block in `i18n.js`, give it a new key (for example `vi`), set `_name` and `_locale`, and translate the values. Anything left out shows in English. `node tests/test.js` lists keys that are missing.
+To add a language you only change **`i18n.js`**; no new file and no other code:
+
+1. Copy the whole `en: { ... },` block and paste it after the last block.
+2. Rename `en` to the language code, for example `vi`.
+3. Set `_short` (button label, `'VI'`), `_name` (`'Tiếng Việt'`) and `_locale` (`'vi-VN'`, used for numbers and dates).
+4. Translate the text after each `:`. Keep the keys and anything in `{braces}` unchanged.
+5. Optional: `language: 'vi'` in `config.js` to start in it. Then change `VERSION` in `sw.js` so devices fetch the new file.
+
+Anything left out shows in English. `node tests/test.js` lists keys that are missing.
 
 ## The Sheet
 

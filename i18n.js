@@ -1,9 +1,16 @@
-/* Interface text. To add a language, copy the `en` block, change the key (e.g. `vi`, `id`, `lo`),
-   set `_name` to the language's own name and translate the values. {x} marks a value filled in by the app.
-   Keys missing from a language fall back to English. tests/test.js checks every key is present. */
+/* Interface text, one block per language. This is the only file to change to add a language.
+
+   To add a language (example: Vietnamese):
+   1. Copy the whole `en: { ... },` block and paste it after the last block (put a comma between blocks).
+   2. Change `en` to the language code, e.g. `vi`.
+   3. Set `_short` (button label, e.g. 'VI'), `_name` (the language's own name, e.g. 'Tiếng Việt')
+      and `_locale` (number and date format, e.g. 'vi-VN').
+   4. Translate the text on the right of each `:`. Keep the keys on the left and anything in {braces} as they are.
+   5. Optional: set `language: 'vi'` in config.js to start in that language.
+   Keys you leave out show in English. Run `node tests/test.js` to list missing keys. */
 var POS_I18N = {
   en: {
-    _name: 'English', _locale: 'en-US',
+    _short: 'EN', _name: 'English', _locale: 'en-US',
     appTitle: 'Point of sale',
     tabSell: 'Sell', tabToday: 'Today', tabClose: 'Close day', tabOwner: 'Owner',
     billTitle: 'Current bill', billEditing: 'Editing bill {t}', total: 'Total',
@@ -54,7 +61,7 @@ var POS_I18N = {
     finishFirst: 'Finish the current bill first', finishFirstBody: 'Save or clear the bill on the Sell screen, then edit the earlier one.', ok: 'OK'
   },
   th: {
-    _name: 'ไทย', _locale: 'th-TH',
+    _short: 'TH', _name: 'ไทย', _locale: 'th-TH',
     appTitle: 'ขายหน้าร้าน',
     tabSell: 'ขาย', tabToday: 'ยอดวันนี้', tabClose: 'ปิดร้าน', tabOwner: 'เจ้าของร้าน',
     billTitle: 'บิลปัจจุบัน', billEditing: 'กำลังแก้บิล {t}', total: 'รวม',

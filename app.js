@@ -105,7 +105,7 @@ if (typeof document !== 'undefined') {
     document.title = title; $('appTitle').textContent = title;
     const lb = $('langBtn');
     lb.hidden = CFG.languageSwitch === false || Object.keys(I18N).length < 2;
-    lb.textContent = '🌐 ' + (I18N[LANG]._name || LANG);
+    lb.textContent = '🌐 ' + (I18N[LANG]._short || LANG.toUpperCase());
     lb.setAttribute('aria-label', t('language') + ': ' + (I18N[LANG]._name || LANG));
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   }
@@ -303,7 +303,7 @@ if (typeof document !== 'undefined') {
       if (d.tab === 'owner') { openDlg(`<h2>${t('ownerTitle')}</h2><p>${t('ownerBody')}</p><button class="big alt" id="enterOwner">${t('enterOwner')}</button><button class="big go" data-close>${t('backToSell')}</button>`); return; }
       switchTab(d.tab); return;
     }
-    if (b.id === 'langBtn') { openDlg(`<h2>${t('language')}</h2>${Object.keys(I18N).map(k => `<button class="big ${k === LANG ? 'go' : 'alt'}" data-lang="${k}" lang="${k}">${esc(I18N[k]._name || k)}</button>`).join('')}<button class="big ghost" data-close>${t('cancel')}</button>`); return; }
+    if (b.id === 'langBtn') { openDlg(`<h2>${t('language')}</h2>${Object.keys(I18N).map(k => `<button class="big ${k === LANG ? 'go' : 'alt'}" data-lang="${k}" lang="${k}">${esc((I18N[k]._short || k.toUpperCase()) + ' · ' + (I18N[k]._name || k))}</button>`).join('')}<button class="big ghost" data-close>${t('cancel')}</button>`); return; }
     if (b.id === 'enterOwner') { closeDlg(); switchTab('owner'); return; }
     if (d.add || d.inc) {
       const id = d.add || d.inc; S.basket[id] = (S.basket[id] || 0) + 1; save(); renderGrid(); renderBill();
