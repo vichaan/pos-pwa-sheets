@@ -5,6 +5,9 @@ var POS_CONFIG = {
   // Staff can switch it anytime on Owner › Settings.
   language: '',
 
+  // Show the 🌐 language button in the header so anyone using the app can switch. false = hide it.
+  languageSwitch: true,
+
   // Optional title shown in the header; leave empty to use the language's default ("Point of sale").
   title: '',
 

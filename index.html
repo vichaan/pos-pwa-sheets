@@ -28,6 +28,8 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid var(--line)
 header{display:flex;align-items:center;gap:8px 12px;padding:8px 16px;background:var(--gold);color:#2a1700;flex-wrap:wrap;position:sticky;top:0;z-index:5}
 header h1{font-size:24px;flex:1 1 auto}
 #sync{font-size:15px;background:rgba(255,255,255,.35);border-radius:10px;padding:6px 10px;min-height:44px}
+.langbtn{font-size:15px;background:rgba(255,255,255,.35);border-radius:10px;padding:6px 10px;min-height:44px}
+.langbtn[hidden]{display:none}
 #sync.warn{background:#fff;color:var(--red);font-weight:700}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
 .tabs button{min-height:48px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.35);font-size:18px;font-weight:600}
@@ -42,11 +44,11 @@ header h1{font-size:24px;flex:1 1 auto}
 .tile{position:relative;min-height:118px;border-radius:16px;padding:12px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;background:var(--card);border:2px solid var(--line);box-shadow:0 3px 0 var(--line);transition:transform .08s,background .25s}
 .tile:active{transform:translateY(2px);box-shadow:none}
 .tile.hit{background:var(--sun)}
-.tile .nm{font-size:21px;font-weight:600;line-height:1.25;padding-right:22px;overflow-wrap:anywhere}
+.tile .nm{font-size:21px;font-weight:600;line-height:1.25;overflow-wrap:break-word}
 .tile .p{font-size:22px;font-weight:700}
 .tile .p small{font-size:14px;font-weight:500;color:var(--mute);display:block}
 .tile .warn{font-size:14px;color:var(--red);font-weight:600}
-.tile .q{position:absolute;top:-10px;right:-10px;min-width:40px;height:40px;border-radius:20px;background:var(--leaf);color:#fff;font-weight:700;font-size:21px;line-height:40px;text-align:center;padding:0 8px}
+.tile .q{position:absolute;bottom:10px;right:10px;min-width:40px;height:40px;border-radius:20px;background:var(--leaf);color:#fff;font-weight:700;font-size:21px;line-height:40px;text-align:center;padding:0 8px}
 .c0{border-left:10px solid var(--gold)}.c1{border-left:10px solid #e2558c}.c2{border-left:10px solid #2f8fd8}.c3{border-left:10px solid var(--leaf)}
 .bill{position:sticky;top:calc(var(--hh,72px) + 12px);background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .bill.editing{border-color:var(--gold);box-shadow:0 0 0 3px var(--sun)}
@@ -132,6 +134,7 @@ th{font-size:15px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right;w
 <body>
 <header>
   <h1 id="appTitle">Point of sale</h1>
+  <button id="langBtn" class="langbtn"></button>
   <button id="sync" aria-live="polite"></button>
   <nav class="tabs" role="tablist">
     <button data-tab="sell" aria-selected="true" data-i18n="tabSell">Sell</button>

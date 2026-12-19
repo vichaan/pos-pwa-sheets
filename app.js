@@ -103,6 +103,10 @@ if (typeof document !== 'undefined') {
     document.documentElement.lang = LANG;
     const title = CFG.title || t('appTitle');
     document.title = title; $('appTitle').textContent = title;
+    const lb = $('langBtn');
+    lb.hidden = CFG.languageSwitch === false || Object.keys(I18N).length < 2;
+    lb.textContent = '🌐 ' + (I18N[LANG]._name || LANG);
+    lb.setAttribute('aria-label', t('language') + ': ' + (I18N[LANG]._name || LANG));
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   }
 
@@ -206,9 +210,7 @@ if (typeof document !== 'undefined') {
          <div class="step"><button data-cdec="${it.id}" aria-label="${t('less')}">−</button><input inputmode="numeric" data-cin="${it.id}" value="${v}" placeholder="0" aria-label="${esc(t('countedQty', { n: it.name }))}"><button data-cinc="${it.id}" aria-label="${t('more')}">+</button></div></div>`; }).join('') || `<p class="empty">${t('noStockItems')}</p>`}
        <div class="row" style="margin-top:12px"><button class="btn" id="saveCount" ${st.length ? '' : 'disabled'}>${t('saveCount')}</button><button class="btn" id="copyCount" ${last ? '' : 'disabled'}>${t('copyCount')}</button><span id="cntMsg" class="s"></span></div>`;
     } else {
-      $('ownerBox').innerHTML = `<h2>${t('language')}</h2>
-       <div class="row" style="margin:8px 0 20px">${Object.keys(I18N).map(k => `<button class="btn" data-lang="${k}" aria-pressed="${k === LANG}">${esc(I18N[k]._name || k)}</button>`).join('')}</div>
-       <h2>${t('connTitle')}</h2>
+      $('ownerBox').innerHTML = `<h2>${t('connTitle')}</h2>
        <p class="s">${t('connHint')}</p>
        <div class="form" style="margin:12px 0">
          <label class="full">${t('url')}<input id="cUrl" value="${esc(S.conn.url)}" placeholder="https://script.google.com/macros/s/.../exec" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -301,6 +303,7 @@ if (typeof document !== 'undefined') {
       if (d.tab === 'owner') { openDlg(`<h2>${t('ownerTitle')}</h2><p>${t('ownerBody')}</p><button class="big alt" id="enterOwner">${t('enterOwner')}</button><button class="big go" data-close>${t('backToSell')}</button>`); return; }
       switchTab(d.tab); return;
     }
+    if (b.id === 'langBtn') { openDlg(`<h2>${t('language')}</h2>${Object.keys(I18N).map(k => `<button class="big ${k === LANG ? 'go' : 'alt'}" data-lang="${k}" lang="${k}">${esc(I18N[k]._name || k)}</button>`).join('')}<button class="big ghost" data-close>${t('cancel')}</button>`); return; }
     if (b.id === 'enterOwner') { closeDlg(); switchTab('owner'); return; }
     if (d.add || d.inc) {
       const id = d.add || d.inc; S.basket[id] = (S.basket[id] || 0) + 1; save(); renderGrid(); renderBill();
@@ -343,7 +346,7 @@ if (typeof document !== 'undefined') {
     }
     /* owner */
     if (d.sub) { ownerSub = d.sub; renderOwner(); return; }
-    if (d.lang) { S.lang = d.lang; LANG = pickLang(); save(); applyStatic(); renderAll(); return; }
+    if (d.lang) { S.lang = d.lang; LANG = pickLang(); save(); closeDlg(); applyStatic(); renderAll(); return; }
     if (b.id === 'addItem') { itemDialog(null); return; }
     if (d.edit) { itemDialog(item(d.edit)); return; }
     if (d.hide) { const it = item(d.hide); it.hidden = !it.hidden; save(); renderAll(); return; }

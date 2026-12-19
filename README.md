@@ -51,7 +51,7 @@ iPad (Safari, added to Home Screen)              Google
 
 ## Languages
 
-The app starts in the language set in `config.js` (`language: 'th'`), or in the device's language when that is empty, and falls back to English. Staff can switch it under Owner › Settings.
+The app starts in the language set in `config.js` (`language: 'th'`), or in the device's language when that is empty, and falls back to English. Anyone using the app can switch it with the 🌐 button in the header (it asks first, so a stray tap changes nothing). Set `languageSwitch: false` in `config.js` to hide that button.
 
 To add a language, copy the `en` block in `i18n.js`, give it a new key (for example `vi`), set `_name` and `_locale`, and translate the values. Anything left out shows in English. `node tests/test.js` lists keys that are missing.
 
@@ -146,7 +146,7 @@ Public domain ([Unlicense](LICENSE)). Use, copy and change it for anything, no c
 
 **ข้อควรระวัง**
 - ห้ามลบแอปหรือล้างข้อมูล Safari ถ้าป้ายมุมบนยังขึ้น "รอส่ง"
-- เปลี่ยนภาษาได้ที่ ⚙ เจ้าของร้าน › ตั้งค่า › ภาษา
+- เปลี่ยนภาษาได้ที่ปุ่ม 🌐 มุมบน (มีหน้าให้เลือกก่อน แตะพลาดจึงไม่เปลี่ยน) ถ้าไม่อยากให้พนักงานเปลี่ยน ตั้ง `languageSwitch: false` ใน `config.js`
 - Sheet เดิมที่หัวคอลัมน์เป็นภาษาไทยใช้ต่อได้ ไม่ต้องสร้างใหม่ ถ้าวันที่ยังไม่มีในหน้า Daily Sales สคริปต์จะเพิ่มแถวให้เอง
 - แก้ `Code.gs` แล้วต้อง Deploy เป็นเวอร์ชันใหม่ทุกครั้ง
 - อัปเดตแอปแล้วให้เปลี่ยน `VERSION` ใน `sw.js`

@@ -2,6 +2,7 @@
    To use it, copy this file over config.js (it replaces the English sample). */
 var POS_CONFIG = {
   language: 'th',
+  languageSwitch: true,
   title: 'ขายหน้าร้าน',
   storageKey: 'pos-pwa-sheets-v1',
   currency: { symbol: '฿', before: true },
